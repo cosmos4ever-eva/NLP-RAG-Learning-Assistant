@@ -3,6 +3,7 @@ from html import escape
 import math
 import os
 import re
+from uuid import uuid4
 from urllib.parse import quote
 
 import pandas as pd
@@ -17,6 +18,11 @@ API_BASE = os.getenv("API_BASE", "http://127.0.0.1:8000")
 API_SESSION = get_local_api_client()
 
 
+def demo_headers() -> dict[str, str]:
+    visitor_id = st.session_state.setdefault("demo_visitor_id", uuid4().hex)
+    return {"X-Demo-Visitor-ID": visitor_id}
+
+
 if os.getenv("STREAMLIT_PAGE_CONFIGURED") != "1":
     st.set_page_config(
         page_title="NLP Graph-RAG Teaching Assistant",
@@ -26,25 +32,29 @@ if os.getenv("STREAMLIT_PAGE_CONFIGURED") != "1":
 
 
 def post_json(path: str, payload: dict):
-    response = API_SESSION.post(f"{API_BASE}{path}", json=payload, timeout=180)
+    response = API_SESSION.post(
+        f"{API_BASE}{path}", json=payload, headers=demo_headers(), timeout=180
+    )
     response.raise_for_status()
     return response.json()
 
 
 def get_json(path: str):
-    response = API_SESSION.get(f"{API_BASE}{path}", timeout=60)
+    response = API_SESSION.get(f"{API_BASE}{path}", headers=demo_headers(), timeout=60)
     response.raise_for_status()
     return response.json()
 
 
 def patch_json(path: str, payload: dict):
-    response = API_SESSION.patch(f"{API_BASE}{path}", json=payload, timeout=60)
+    response = API_SESSION.patch(
+        f"{API_BASE}{path}", json=payload, headers=demo_headers(), timeout=60
+    )
     response.raise_for_status()
     return response.json()
 
 
 def delete_json(path: str):
-    response = API_SESSION.delete(f"{API_BASE}{path}", timeout=60)
+    response = API_SESSION.delete(f"{API_BASE}{path}", headers=demo_headers(), timeout=60)
     response.raise_for_status()
     return response.json()
 
@@ -57,7 +67,12 @@ def upload_course_file(uploaded_file):
             "application/pdf",
         )
     }
-    response = API_SESSION.post(f"{API_BASE}/api/parsing/upload", files=files, timeout=180)
+    response = API_SESSION.post(
+        f"{API_BASE}/api/parsing/upload",
+        files=files,
+        headers=demo_headers(),
+        timeout=180,
+    )
     response.raise_for_status()
     return response.json()
 
@@ -1369,6 +1384,20 @@ def render_mistake_book(data: dict):
 
 st.title("NLP 课程 Graph-RAG 智能教学助手")
 st.caption("融合课程资料检索、知识图谱、大模型问答、自动出题与学习分析")
+try:
+    demo_status = get_json("/api/demo/status")
+    if demo_status.get("enabled"):
+        if demo_status.get("live_enabled"):
+            st.caption(
+                "公开演示保护：你今天还可发起 "
+                f"{demo_status.get('visitor_remaining', 0)} 个实时任务；"
+                f"全站剩余 {demo_status.get('global_remaining', 0)} 次模型调用。"
+                "你重复提交的相同问题会优先使用缓存。"
+            )
+        else:
+            st.info("实时模型体验暂时关闭，当前可浏览界面与已有结果。")
+except Exception:
+    pass
 
 with st.sidebar:
     st.header("课程资料准备")

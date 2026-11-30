@@ -2,10 +2,17 @@
 FastAPI 主入口
 启动: uvicorn main:app --reload
 """
-from fastapi import FastAPI
+from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
 
 from shared.schemas import HealthResponse
+from demo_guard import (
+    begin_demo_request,
+    end_demo_request,
+    get_demo_status,
+    reset_current_visitor,
+    set_current_visitor,
+)
 
 app = FastAPI(
     title="NLP RAG Teaching Assistant",
@@ -21,9 +28,25 @@ app.add_middleware(
 )
 
 
+@app.middleware("http")
+async def attach_demo_visitor(request: Request, call_next):
+    visitor_token = set_current_visitor(request.headers.get("X-Demo-Visitor-ID"))
+    request_token = begin_demo_request()
+    try:
+        return await call_next(request)
+    finally:
+        end_demo_request(request_token)
+        reset_current_visitor(visitor_token)
+
+
 @app.get("/health", response_model=HealthResponse)
 async def health():
     return HealthResponse(status="ok", version="0.1.0")
+
+
+@app.get("/api/demo/status")
+async def demo_status():
+    return get_demo_status()
 
 
 # 各模块路由注册

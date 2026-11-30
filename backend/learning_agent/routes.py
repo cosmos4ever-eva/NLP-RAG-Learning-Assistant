@@ -1,5 +1,6 @@
-from fastapi import APIRouter, Depends
+from fastapi import APIRouter, Depends, HTTPException
 
+from demo_guard import DemoLimitExceeded
 from .agent import LearningAgent
 from .planner import ModelPlanner
 from .reflection import ModelReflectionAgent, ReflectiveLearningAgent
@@ -24,4 +25,7 @@ async def run_agent(
     request: AgentRequest,
     agent: LearningAgent = Depends(get_agent),
 ) -> AgentResponse:
-    return await agent.run(request)
+    try:
+        return await agent.run(request)
+    except DemoLimitExceeded as exc:
+        raise HTTPException(status_code=429, detail=str(exc)) from exc

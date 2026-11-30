@@ -2,6 +2,7 @@ import os
 
 import requests
 
+from demo_guard import run_guarded_model_call
 from graph_rag.pipeline import call_ecnu_gpt
 
 
@@ -50,15 +51,22 @@ def call_agent_model(prompt: str) -> str:
     else:
         payload["temperature"] = 0.1
 
-    response = requests.post(
-        f"{provider['base_url']}/chat/completions",
-        headers={
-            "Authorization": f"Bearer {provider['api_key']}",
-            "Content-Type": "application/json",
-        },
-        json=payload,
-        timeout=120,
+    def invoke() -> str:
+        response = requests.post(
+            f"{provider['base_url']}/chat/completions",
+            headers={
+                "Authorization": f"Bearer {provider['api_key']}",
+                "Content-Type": "application/json",
+            },
+            json=payload,
+            timeout=120,
+        )
+        response.raise_for_status()
+        data = response.json()
+        return data["choices"][0]["message"]["content"]
+
+    return run_guarded_model_call(
+        prompt,
+        f"agent-planner:{provider['name']}:{provider['model']}",
+        invoke,
     )
-    response.raise_for_status()
-    data = response.json()
-    return data["choices"][0]["message"]["content"]

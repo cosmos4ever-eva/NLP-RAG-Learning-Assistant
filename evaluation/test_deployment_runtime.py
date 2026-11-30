@@ -31,6 +31,9 @@ class DeploymentRuntimeTest(unittest.TestCase):
             "AGENT_MODEL_PROVIDER": "deepseek",
             "ECNUGPT_API_KEY": "ecnu-secret",
             "ECNUGPT_MODEL": "ecnu-plus",
+            "DEMO_GUARD_ENABLED": "true",
+            "DEMO_VISITOR_DAILY_LIMIT": "3",
+            "DEMO_GLOBAL_DAILY_LIMIT": "30",
         }
 
         environment = build_backend_environment(

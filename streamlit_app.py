@@ -27,6 +27,10 @@ st.set_page_config(
     layout="wide",
 )
 os.environ["STREAMLIT_PAGE_CONFIGURED"] = "1"
+os.environ.setdefault("DEMO_GUARD_ENABLED", "true")
+os.environ.setdefault("DEMO_LIVE_ENABLED", "true")
+os.environ.setdefault("DEMO_VISITOR_DAILY_LIMIT", "3")
+os.environ.setdefault("DEMO_GLOBAL_DAILY_LIMIT", "30")
 
 
 def _secret(name: str) -> str:

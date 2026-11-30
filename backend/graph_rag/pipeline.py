@@ -8,6 +8,7 @@ import os
 import re
 
 import requests
+from demo_guard import DemoLimitExceeded, run_guarded_model_call
 from fastapi import HTTPException
 
 from knowledge_graph.graph import get_kg
@@ -372,25 +373,34 @@ def call_ecnu_gpt(prompt: str, provider_name: str | None = None) -> str:
     else:
         payload["temperature"] = 0.3
 
+    def invoke() -> str:
+        try:
+            response = requests.post(url, headers=headers, json=payload, timeout=120)
+        except requests.RequestException as exc:
+            raise HTTPException(
+                status_code=502,
+                detail=f"{provider['name']}模型请求失败: {exc}",
+            ) from exc
+
+        if response.status_code != 200:
+            raise HTTPException(
+                status_code=502,
+                detail=(
+                    f"{provider['name']}模型调用失败，状态码: {response.status_code}，"
+                    f"返回: {response.text}"
+                ),
+            )
+        data = response.json()
+        return data["choices"][0]["message"]["content"]
+
     try:
-        response = requests.post(url, headers=headers, json=payload, timeout=120)
-    except requests.RequestException as exc:
-        raise HTTPException(
-            status_code=502,
-            detail=f"{provider['name']}模型请求失败: {exc}",
-        ) from exc
-
-    if response.status_code != 200:
-        raise HTTPException(
-            status_code=502,
-            detail=(
-                f"{provider['name']}模型调用失败，状态码: {response.status_code}，"
-                f"返回: {response.text}"
-            ),
+        return run_guarded_model_call(
+            prompt,
+            f"course-generation:{provider['name']}:{provider['model']}",
+            invoke,
         )
-
-    data = response.json()
-    return data["choices"][0]["message"]["content"]
+    except DemoLimitExceeded as exc:
+        raise HTTPException(status_code=429, detail=str(exc)) from exc
 
 
 def answer_question(question: str, top_k: int = 3, depth: int = 1) -> dict:

@@ -46,6 +46,27 @@ DeepSeek；否则使用`ECNUGPT_API_KEY`。也可以通过
 `AGENT_MODEL_PROVIDER=deepseek|ecnu`固定供应商，通过`DEEPSEEK_MODEL`或
 `ECNUGPT_MODEL`固定模型版本。
 
+## Public Demo Guard
+
+`streamlit_app.py`部署入口默认开启服务端演示保护：每个匿名访客每天最多发起
+3个实时任务，全站每天最多执行30次真实模型调用。一次多步Agent任务只消耗一个
+访客任务额度，但内部每次模型调用都会计入全站额度。相同访客重复提交完全相同的
+Prompt时优先读取SQLite缓存；缓存按访客哈希隔离，避免个性化结果跨用户复用。
+
+可通过Streamlit Secrets或环境变量调整：
+
+```text
+DEMO_GUARD_ENABLED=true
+DEMO_LIVE_ENABLED=true
+DEMO_VISITOR_DAILY_LIMIT=3
+DEMO_GLOBAL_DAILY_LIMIT=30
+DEMO_GUARD_DB_PATH=/tmp/nlp_rag_demo_guard.sqlite3
+```
+
+将`DEMO_LIVE_ENABLED=false`可立即暂停新的付费调用。当前SQLite计数适合单实例
+作品演示；Community Cloud休眠、重建或迁移机器后计数可能重置。面向长期多用户
+运行时，应将同一接口替换为Redis或托管数据库中的原子计数。
+
 ## Reflection Agent
 
 执行Agent生成结果后，LangGraph将状态路由到独立的评测/反思Agent，检查目标
