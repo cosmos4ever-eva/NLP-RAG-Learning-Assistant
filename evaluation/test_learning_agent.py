@@ -158,6 +158,40 @@ class LearningAgentTest(unittest.IsolatedAsyncioTestCase):
         self.assertIn("最大执行步数", result.final_answer)
         self.assertEqual("guardrail", result.trace[-1].phase)
 
+    async def test_step_limit_still_allows_final_answer_synthesis(self):
+        planner = ScriptedPlanner([
+            PlannerDecision(
+                action="tool",
+                tool="course_qa",
+                arguments={"question": "解释Word2Vec和CBOW的关系"},
+            ),
+            PlannerDecision(
+                action="tool",
+                tool="generate_quiz",
+                arguments={"concept": "CBOW", "num_questions": 2},
+            ),
+            PlannerDecision(
+                action="finish",
+                final_answer="Word2Vec包含CBOW训练架构，并附有两道练习题。",
+            ),
+        ])
+
+        async def tool(arguments):
+            return {"result": arguments}
+
+        agent = LearningAgent(
+            planner=planner,
+            tools={"course_qa": tool, "generate_quiz": tool},
+        )
+        result = await agent.run(AgentRequest(
+            goal="解释Word2Vec和CBOW并生成两道题",
+            max_steps=2,
+        ))
+
+        self.assertEqual("completed", result.status)
+        self.assertIn("两道练习题", result.final_answer)
+        self.assertEqual(2, len(planner.observation_snapshots[-1]))
+
 
 class ModelPlannerTest(unittest.TestCase):
     def test_parses_a_structured_tool_decision_from_model_output(self):

@@ -204,13 +204,36 @@ class LearningAgent:
             return "max_steps"
         return "plan"
 
-    @staticmethod
-    def _max_steps_node(state: ExecutorState) -> dict[str, Any]:
+    async def _max_steps_node(self, state: ExecutorState) -> dict[str, Any]:
         trace = list(state.get("trace", []))
+        synthesis_step = state["max_steps"] + 1
+        try:
+            decision = self.planner.decide(
+                state["goal"],
+                list(state.get("observations", [])),
+                [],
+            )
+            if inspect.isawaitable(decision):
+                decision = await decision
+            if decision.action == "finish" and decision.final_answer.strip():
+                trace.append(TraceEvent(
+                    step=synthesis_step,
+                    phase="finish",
+                    detail="Synthesized a final answer from collected observations.",
+                ))
+                return {
+                    "status": "completed",
+                    "final_answer": decision.final_answer,
+                    "next_actions": decision.next_actions,
+                    "trace": trace,
+                }
+        except Exception:
+            pass
+
         trace.append(TraceEvent(
-            step=state["max_steps"],
+            step=synthesis_step,
             phase="guardrail",
-            detail="Stopped after reaching the maximum number of steps.",
+            detail="Stopped after reaching the maximum tool-step limit and failing final synthesis.",
         ))
         return {
             "status": "max_steps",

@@ -167,6 +167,22 @@ class ReflectiveLearningAgentTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(1, result.attempt_count)
         self.assertEqual(1, len(executor.requests))
 
+    async def test_incomplete_executor_result_is_not_retried_whole_round(self):
+        incomplete = completed_response("Agent达到最大执行步数，已安全停止。")
+        incomplete = incomplete.model_copy(update={"status": "max_steps"})
+        executor = ScriptedExecutor([incomplete])
+        reviewer = ModelReflectionAgent(model_call=lambda _prompt: "unused")
+        agent = ReflectiveLearningAgent(executor=executor, reviewer=reviewer)
+
+        result = await agent.run(AgentRequest(
+            goal="解释Word2Vec和CBOW并生成两道题",
+            max_reflections=1,
+        ))
+
+        self.assertEqual("max_steps", result.status)
+        self.assertEqual(1, result.attempt_count)
+        self.assertEqual(1, len(executor.requests))
+
 
 class ModelReflectionAgentTest(unittest.TestCase):
     def test_returns_structured_review_from_model_output(self):

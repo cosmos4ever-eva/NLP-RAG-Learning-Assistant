@@ -216,6 +216,8 @@ class ReflectiveLearningAgent:
         request = state["original_request"]
         if not review.review_available:
             status = "review_failed"
+        elif state["result"].status != "completed":
+            status = state["result"].status
         elif review.verdict == "pass":
             status = state["result"].status
         elif state["attempt"] > request.max_reflections:

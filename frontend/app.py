@@ -1559,26 +1559,6 @@ def render_app():
         with limit_cols[1]:
             max_reflections = st.slider("最多反思重试次数", min_value=0, max_value=2, value=1)
 
-        if st.button("运行学习Agent", type="primary", key="run_learning_agent"):
-            payload = {
-                "goal": agent_goal,
-                "max_steps": max_steps,
-                "max_reflections": max_reflections,
-            }
-            if st.session_state.get("learning_agent_session_id"):
-                payload["session_id"] = st.session_state["learning_agent_session_id"]
-            try:
-                with st.spinner("Planner正在规划并调用学习工具..."):
-                    st.session_state["learning_agent_result"] = post_json(
-                        "/api/agent/run",
-                        payload,
-                    )
-                session_id = st.session_state["learning_agent_result"].get("session_id")
-                if session_id:
-                    st.session_state["learning_agent_session_id"] = session_id
-            except Exception as exc:
-                show_error(exc)
-
         agent_result = st.session_state.get("learning_agent_result")
         if agent_result:
             status = agent_result.get("status", "failed")
@@ -1659,6 +1639,35 @@ def render_app():
             trace = agent_result.get("trace", [])
             with st.expander("查看Planner–Executor完整Trace"):
                 st.dataframe(pd.DataFrame(trace), use_container_width=True, hide_index=True)
+
+        st.caption("提交后通常需要20–60秒；运行状态会显示在按钮下方，完成结果会移到按钮上方。")
+        if st.button("运行学习Agent", type="primary", key="run_learning_agent"):
+            payload = {
+                "goal": agent_goal,
+                "max_steps": max_steps,
+                "max_reflections": max_reflections,
+            }
+            if st.session_state.get("learning_agent_session_id"):
+                payload["session_id"] = st.session_state["learning_agent_session_id"]
+            run_status = st.status(
+                "已收到学习目标，Planner正在规划并调用工具...",
+                expanded=True,
+            )
+            run_status.write("正在执行课程检索、工具调用和结果评测，请勿重复点击。")
+            try:
+                st.session_state["learning_agent_result"] = post_json(
+                    "/api/agent/run",
+                    payload,
+                )
+                session_id = st.session_state["learning_agent_result"].get("session_id")
+                if session_id:
+                    st.session_state["learning_agent_session_id"] = session_id
+                run_status.update(label="学习Agent执行完成", state="complete")
+                st.toast("学习Agent执行完成，结果已显示在运行按钮上方。")
+                st.rerun()
+            except Exception as exc:
+                run_status.update(label="学习Agent执行失败", state="error")
+                show_error(exc)
 
 
     if active_tab == "智能问答":
