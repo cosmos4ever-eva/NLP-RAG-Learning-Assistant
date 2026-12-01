@@ -67,5 +67,8 @@ def start_backend() -> TestClient:
 start_backend()
 os.environ["API_BASE"] = API_URL
 
-# Importing the existing module renders the original Streamlit frontend.
-from frontend import app as original_frontend  # noqa: E402,F401
+# Import the reusable renderer, then invoke it on every Streamlit rerun.
+from frontend.app import render_app  # noqa: E402
+
+
+render_app()

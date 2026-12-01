@@ -15,7 +15,6 @@ from deployment_runtime import get_local_api_client
 
 
 API_BASE = os.getenv("API_BASE", "http://127.0.0.1:8000")
-API_SESSION = get_local_api_client()
 
 
 def demo_headers() -> dict[str, str]:
@@ -32,7 +31,7 @@ if os.getenv("STREAMLIT_PAGE_CONFIGURED") != "1":
 
 
 def post_json(path: str, payload: dict):
-    response = API_SESSION.post(
+    response = get_local_api_client().post(
         f"{API_BASE}{path}", json=payload, headers=demo_headers(), timeout=180
     )
     response.raise_for_status()
@@ -40,13 +39,15 @@ def post_json(path: str, payload: dict):
 
 
 def get_json(path: str):
-    response = API_SESSION.get(f"{API_BASE}{path}", headers=demo_headers(), timeout=60)
+    response = get_local_api_client().get(
+        f"{API_BASE}{path}", headers=demo_headers(), timeout=60
+    )
     response.raise_for_status()
     return response.json()
 
 
 def patch_json(path: str, payload: dict):
-    response = API_SESSION.patch(
+    response = get_local_api_client().patch(
         f"{API_BASE}{path}", json=payload, headers=demo_headers(), timeout=60
     )
     response.raise_for_status()
@@ -54,7 +55,9 @@ def patch_json(path: str, payload: dict):
 
 
 def delete_json(path: str):
-    response = API_SESSION.delete(f"{API_BASE}{path}", headers=demo_headers(), timeout=60)
+    response = get_local_api_client().delete(
+        f"{API_BASE}{path}", headers=demo_headers(), timeout=60
+    )
     response.raise_for_status()
     return response.json()
 
@@ -67,7 +70,7 @@ def upload_course_file(uploaded_file):
             "application/pdf",
         )
     }
-    response = API_SESSION.post(
+    response = get_local_api_client().post(
         f"{API_BASE}/api/parsing/upload",
         files=files,
         headers=demo_headers(),
@@ -1382,618 +1385,551 @@ def render_mistake_book(data: dict):
                     show_error(exc)
 
 
-st.title("NLP 课程 Graph-RAG 智能教学助手")
-st.caption("融合课程资料检索、知识图谱、大模型问答、自动出题与学习分析")
-try:
-    demo_status = get_json("/api/demo/status")
-    if demo_status.get("enabled"):
-        if demo_status.get("live_enabled"):
-            st.caption(
-                "公开演示保护：你今天还可发起 "
-                f"{demo_status.get('visitor_remaining', 0)} 个实时任务；"
-                f"全站剩余 {demo_status.get('global_remaining', 0)} 次模型调用。"
-                "你重复提交的相同问题会优先使用缓存。"
-            )
-        else:
-            st.info("实时模型体验暂时关闭，当前可浏览界面与已有结果。")
-except Exception:
-    pass
-
-with st.sidebar:
-    st.header("课程资料准备")
-    uploaded_course_file = st.file_uploader("上传课程 PDF", type=["pdf"])
-
-    if st.button("上传并解析课程资料", disabled=uploaded_course_file is None):
-        try:
-            parse_result = upload_course_file(uploaded_course_file)
-            st.success(
-                f"解析完成：{parse_result.get('filename', uploaded_course_file.name)}，"
-                f"共生成 {parse_result.get('chunk_count', 0)} 个文本片段。"
-            )
-        except Exception as exc:
-            show_error(exc)
-
-    if st.button("构建/更新检索索引"):
-        try:
-            index_result = post_json("/api/search/build_index", {})
-            if "error" in index_result:
-                st.warning(index_result["error"])
+def render_app():
+    st.title("NLP 课程 Graph-RAG 智能教学助手")
+    st.caption("融合课程资料检索、知识图谱、大模型问答、自动出题与学习分析")
+    try:
+        demo_status = get_json("/api/demo/status")
+        if demo_status.get("enabled"):
+            if demo_status.get("live_enabled"):
+                st.caption(
+                    "公开演示保护：你今天还可发起 "
+                    f"{demo_status.get('visitor_remaining', 0)} 个实时任务；"
+                    f"全站剩余 {demo_status.get('global_remaining', 0)} 次模型调用。"
+                    "你重复提交的相同问题会优先使用缓存。"
+                )
             else:
+                st.info("实时模型体验暂时关闭，当前可浏览界面与已有结果。")
+    except Exception:
+        pass
+
+    with st.sidebar:
+        st.header("课程资料准备")
+        uploaded_course_file = st.file_uploader("上传课程 PDF", type=["pdf"])
+
+        if st.button("上传并解析课程资料", disabled=uploaded_course_file is None):
+            try:
+                parse_result = upload_course_file(uploaded_course_file)
                 st.success(
-                    f"索引构建完成：{index_result.get('chunk_count', 0)} 个片段，"
-                    f"词表大小 {index_result.get('vocab_size', 0)}。"
+                    f"解析完成：{parse_result.get('filename', uploaded_course_file.name)}，"
+                    f"共生成 {parse_result.get('chunk_count', 0)} 个文本片段。"
                 )
-        except Exception as exc:
-            show_error(exc)
-
-    st.divider()
-    st.header("学习者工具")
-
-    with st.expander("错题本", expanded=False):
-        st.caption("可以把暂时没掌握的知识点手动加入错题本，后续会影响薄弱诊断和推荐。")
-        manual_mistake_concept = st.text_input("知识点词条", key="manual_mistake_concept")
-        manual_mistake_note = st.text_area("备注", key="manual_mistake_note", height=80)
-
-        if st.button("加入错题本", key="add_manual_mistake"):
-            if not manual_mistake_concept.strip():
-                st.warning("请先输入一个知识点词条。")
-            else:
-                try:
-                    post_json(
-                        "/api/analytics/mistakes/manual",
-                        {
-                            "concept": manual_mistake_concept.strip(),
-                            "note": manual_mistake_note.strip(),
-                        },
-                    )
-                    st.success("已加入错题本。")
-                    st.session_state.pop("mistake_book_page_data", None)
-                except Exception as exc:
-                    show_error(exc)
-
-        try:
-            mistakes = get_json("/api/analytics/mistakes")
-            records = list(reversed(mistakes.get("records", [])))[:5]
-            if records:
-                st.markdown("**最近错题词条**")
-                for record in records:
-                    concept = record.get("concept", "未命名知识点")
-                    st.markdown(f"- **{concept}**")
-            else:
-                st.caption("错题本暂时为空。")
-        except Exception as exc:
-            show_error(exc)
-
-    with st.expander("TodoList", expanded=False):
-        st.caption("可以把学习报告里的计划加入待办，也可以自己写下一步要做什么。")
-        todo_last_message = st.session_state.pop("todo_last_message", None)
-        if todo_last_message:
-            st.success(todo_last_message)
-
-        todo_content = st.text_input("新增待办", key="todo_content")
-        if st.button("添加待办", key="add_manual_todo"):
-            if not todo_content.strip():
-                st.warning("请先写下一个待办事项。")
-            else:
-                try:
-                    post_json(
-                        "/api/analytics/todos",
-                        {"content": todo_content.strip(), "source": "manual"},
-                    )
-                    st.success("已添加待办。")
-                    st.rerun()
-                except Exception as exc:
-                    show_error(exc)
-
-        try:
-            todos = get_json("/api/analytics/todos").get("items", [])
-            if todos:
-                for item in todos:
-                    todo_id = item.get("id")
-                    content = item.get("content", "")
-                    done = bool(item.get("done", False))
-                    row_cols = st.columns([0.82, 0.18])
-                    with row_cols[0]:
-                        checked = st.checkbox(
-                            content,
-                            value=done,
-                            key=f"todo_done_{todo_id}",
-                        )
-                    with row_cols[1]:
-                        remove_clicked = st.button("删除", key=f"delete_todo_{todo_id}")
-
-                    if checked != done:
-                        patch_json(f"/api/analytics/todos/{todo_id}", {"done": checked})
-                        st.rerun()
-                    if remove_clicked:
-                        delete_json(f"/api/analytics/todos/{todo_id}")
-                        st.rerun()
-            else:
-                st.caption("TodoList 暂时为空。")
-        except Exception as exc:
-            show_error(exc)
-
-
-tab_labels = ["学习Agent", "智能问答", "自动出题与答题", "错题本", "概念对比", "学习路径", "知识覆盖度", "学习诊断报告"]
-qa_concept = st.query_params.get("qa_concept")
-if qa_concept:
-    st.session_state["qa_question_input"] = f"请解释一下「{qa_concept}」这个知识点。"
-    st.session_state["selected_concept_card"] = qa_concept
-    st.session_state["active_tab"] = "智能问答"
-    st.query_params.clear()
-
-if st.session_state.get("active_tab") not in tab_labels:
-    st.session_state["active_tab"] = "智能问答"
-
-active_tab = st.radio(
-    "功能导航",
-    tab_labels,
-    key="active_tab",
-    horizontal=True,
-    label_visibility="collapsed",
-)
-
-
-if active_tab == "学习Agent":
-    st.subheader("NLP课程学习Agent")
-    st.caption(
-        "输入一个学习目标，Planner会在课程问答、概念对比、学习路径、自动出题、"
-        "学习诊断和Todo工具之间动态规划；评测Agent会独立检查结果并在必要时触发修正。"
-    )
-    st.session_state.setdefault(
-        "agent_goal_input",
-        "先解释Word2Vec和CBOW的关系，再为我生成两道练习题。",
-    )
-    agent_goal = st.text_area(
-        "学习目标",
-        key="agent_goal_input",
-        height=110,
-    )
-    limit_cols = st.columns(2)
-    with limit_cols[0]:
-        max_steps = st.slider("单轮最大执行步数", min_value=1, max_value=8, value=4)
-    with limit_cols[1]:
-        max_reflections = st.slider("最多反思重试次数", min_value=0, max_value=2, value=1)
-
-    if st.button("运行学习Agent", type="primary", key="run_learning_agent"):
-        payload = {
-            "goal": agent_goal,
-            "max_steps": max_steps,
-            "max_reflections": max_reflections,
-        }
-        if st.session_state.get("learning_agent_session_id"):
-            payload["session_id"] = st.session_state["learning_agent_session_id"]
-        try:
-            with st.spinner("Planner正在规划并调用学习工具..."):
-                st.session_state["learning_agent_result"] = post_json(
-                    "/api/agent/run",
-                    payload,
-                )
-            session_id = st.session_state["learning_agent_result"].get("session_id")
-            if session_id:
-                st.session_state["learning_agent_session_id"] = session_id
-        except Exception as exc:
-            show_error(exc)
-
-    agent_result = st.session_state.get("learning_agent_result")
-    if agent_result:
-        status = agent_result.get("status", "failed")
-        status_text = {
-            "completed": "已完成并通过评测",
-            "max_steps": "达到最大步数",
-            "failed": "执行失败",
-            "needs_revision": "达到重试上限，仍需修改",
-            "review_failed": "执行完成，但独立评测暂不可用",
-        }.get(status, status)
-        st.markdown("### Agent结果")
-        if status == "completed":
-            st.success(status_text)
-        else:
-            st.warning(status_text)
-        st.write(agent_result.get("final_answer", ""))
-
-        review = agent_result.get("review")
-        if review:
-            st.markdown("### 评测/反思Agent")
-            score_cols = st.columns(4)
-            score_cols[0].metric("执行轮次", agent_result.get("attempt_count", 1))
-            score_cols[1].metric("目标完成度", f"{review.get('goal_completion', 0):.0%}")
-            score_cols[2].metric("课程依据", f"{review.get('grounding', 0):.0%}")
-            score_cols[3].metric("工具可靠性", f"{review.get('tool_reliability', 0):.0%}")
-
-            verdict_text = "通过" if review.get("verdict") == "pass" else "需要修改"
-            st.write(f"**评测结论：{verdict_text}**")
-            for issue in review.get("issues", []):
-                st.warning(issue)
-            if review.get("feedback"):
-                st.info(f"反思建议：{review.get('feedback')}")
-
-            review_history = agent_result.get("review_history", [])
-            if len(review_history) > 1:
-                with st.expander("查看各轮评测记录"):
-                    st.dataframe(
-                        pd.DataFrame([
-                            {
-                                "轮次": item.get("attempt", index),
-                                "结论": "通过" if item.get("verdict") == "pass" else "修改",
-                                "目标完成度": item.get("goal_completion", 0),
-                                "课程依据": item.get("grounding", 0),
-                                "工具可靠性": item.get("tool_reliability", 0),
-                                "修改建议": item.get("feedback", ""),
-                            }
-                            for index, item in enumerate(review_history, start=1)
-                        ]),
-                        use_container_width=True,
-                        hide_index=True,
-                    )
-
-        next_actions = agent_result.get("next_actions", [])
-        if next_actions:
-            st.markdown("**下一步行动**")
-            for action in next_actions:
-                st.markdown(f"- {action}")
-
-        tool_calls = agent_result.get("tool_calls", [])
-        st.markdown("### Tool Calling轨迹")
-        if tool_calls:
-            rows = [
-                {
-                    "轮次": item.get("attempt", 1),
-                    "步骤": item.get("step"),
-                    "工具": item.get("tool", ""),
-                    "状态": item.get("status", ""),
-                    "错误": item.get("error", ""),
-                }
-                for item in tool_calls
-            ]
-            st.dataframe(pd.DataFrame(rows), use_container_width=True, hide_index=True)
-            with st.expander("查看工具参数与Observation"):
-                st.json(tool_calls)
-        else:
-            st.info("本次目标由Planner直接完成，没有调用外部工具。")
-
-        trace = agent_result.get("trace", [])
-        with st.expander("查看Planner–Executor完整Trace"):
-            st.dataframe(pd.DataFrame(trace), use_container_width=True, hide_index=True)
-
-
-if active_tab == "智能问答":
-    st.subheader("Graph-RAG 智能问答")
-    if "qa_question_input" not in st.session_state:
-        st.session_state["qa_question_input"] = "词嵌入是什么？Word2Vec 和它有什么关系？"
-
-    followup_message = st.session_state.pop("followup_message", None)
-    if followup_message:
-        st.success(followup_message)
-
-    with st.expander("基于学习历史推荐的知识点", expanded=False):
-        col_refresh, col_hint = st.columns([1, 4])
-        with col_refresh:
-            refresh_recommendations = st.button("刷新推荐", key="refresh_qa_recommendations")
-        with col_hint:
-            st.caption("推荐会结合智能问答历史、错题本记录、知识图谱关联和知识覆盖度。")
-
-        if refresh_recommendations or "qa_recommended_concepts" not in st.session_state:
-            try:
-                st.session_state["qa_recommended_concepts"] = get_json("/api/analytics/recommendations?limit=8")
             except Exception as exc:
                 show_error(exc)
 
-        recommended = st.session_state.get("qa_recommended_concepts", {}).get("concepts", [])
-        if recommended:
-            concepts = [item.get("concept", "") for item in recommended]
-            render_review_concepts(concepts, label="推荐追问", key_prefix="qa_history")
-            if st.checkbox("查看推荐依据", key="show_qa_recommendation_reasons"):
-                rows = [
-                    {
-                        "知识点": item.get("concept", ""),
-                        "推荐依据": item.get("reason", ""),
-                        "来源": recommendation_source_text(item.get("source", "")),
-                    }
-                    for item in recommended
-                ]
-                st.dataframe(pd.DataFrame(rows), use_container_width=True, hide_index=True)
-        else:
-            st.info("暂无推荐知识点。可以先进行问答、出题或答题后再刷新。")
-
-    question = st.text_area(
-        "请输入你的问题",
-        height=100,
-        key="qa_question_input",
-    )
-
-    should_run_qa = st.button("生成回答", type="primary")
-
-    if should_run_qa:
-        try:
-            data = post_json("/api/rag/ask", {"question": question})
-            st.markdown("### 回答")
-            st.markdown(normalize_answer_for_display(data.get("answer", "")))
-
-            render_evidence_overview(
-                data.get("cited_evidence_items", []),
-                data.get("cited_triples", []),
-            )
-
-            evidence_title, evidence_detail = evidence_text(
-                data.get("evidence_level", "low"),
-                data.get("evidence_summary", ""),
-            )
-            with st.expander("查看全部证据与图谱", expanded=False):
-                st.info(f"{evidence_title}：{evidence_detail}")
-                st.caption("该等级反映检索信号强弱，不等同于答案已经被人工验证。")
-                if data.get("evidence_items"):
-                    st.dataframe(
-                        pd.DataFrame(
-                            [
-                                {
-                                    "编号": item.get("evidence_id", ""),
-                                    "课程资料": format_course_source(
-                                        item.get("source", ""), item.get("page", 0)
-                                    ),
-                                    "匹配方式": (
-                                        "语义命中"
-                                        if item.get("retrieval_reason") == "semantic"
-                                        else "相邻页上下文"
-                                    ),
-                                    "短摘录": item.get("excerpt", ""),
-                                }
-                                for item in data.get("evidence_items", [])
-                            ]
-                        ),
-                        use_container_width=True,
-                        hide_index=True,
-                    )
-                render_kg_relations(data.get("related_triples", []))
-        except Exception as exc:
-            show_error(exc)
-
-
-if active_tab == "自动出题与答题":
-    st.subheader("自动出题")
-    if "quiz_concept_input" not in st.session_state:
-        st.session_state["quiz_concept_input"] = "词嵌入"
-
-    concept_message = st.session_state.pop("quiz_concept_message", None)
-    if concept_message:
-        st.success(concept_message)
-
-    concept = st.text_input("知识点", key="quiz_concept_input")
-
-    with st.expander("基于学习历史推荐的出题知识点", expanded=False):
-        col_refresh, col_hint = st.columns([1, 4])
-        with col_refresh:
-            refresh_quiz_recommendations = st.button("刷新推荐", key="refresh_quiz_recommendations")
-        with col_hint:
-            st.caption("推荐会结合错题本、智能问答历史、知识图谱关联和知识覆盖度。")
-
-        if refresh_quiz_recommendations or "quiz_recommended_concepts" not in st.session_state:
+        if st.button("构建/更新检索索引"):
             try:
-                st.session_state["quiz_recommended_concepts"] = get_json("/api/analytics/recommendations?limit=8")
-            except Exception as exc:
-                show_error(exc)
-
-        quiz_recommended = st.session_state.get("quiz_recommended_concepts", {}).get("concepts", [])
-        if quiz_recommended:
-            unique_concepts = list(dict.fromkeys([item.get("concept", "") for item in quiz_recommended if item.get("concept", "")]))
-            for row_start in range(0, len(unique_concepts), 4):
-                cols = st.columns(4, gap="small")
-                for col_offset, recommended_concept in enumerate(unique_concepts[row_start:row_start + 4]):
-                    index = row_start + col_offset
-                    with cols[col_offset]:
-                        st.button(
-                            f"› {recommended_concept}",
-                            key=f"quiz_recommend_{row_start}_{index}_{recommended_concept}",
-                            help=f"点击后用「{recommended_concept}」作为出题知识点",
-                            use_container_width=True,
-                            on_click=set_quiz_concept,
-                            args=(str(recommended_concept),),
-                        )
-            if st.checkbox("查看推荐依据", key="show_quiz_recommendation_reasons"):
-                rows = [
-                    {
-                        "知识点": item.get("concept", ""),
-                        "推荐依据": item.get("reason", ""),
-                        "来源": recommendation_source_text(item.get("source", "")),
-                    }
-                    for item in quiz_recommended
-                ]
-                st.dataframe(pd.DataFrame(rows), use_container_width=True, hide_index=True)
-        else:
-            st.info("暂无推荐知识点。可以先进行问答、出题或答题后再刷新。")
-
-    col1, col2 = st.columns(2)
-    with col1:
-        num_questions = st.number_input("题目数量", min_value=1, max_value=10, value=3)
-    with col2:
-        difficulty = st.selectbox("难度", ["easy", "medium", "hard"], index=1)
-
-    question_type_labels = st.multiselect(
-        "题型",
-        list(QUESTION_TYPE_VALUES.keys()),
-        default=["单选题", "填空题", "简答题"],
-    )
-    question_types = [QUESTION_TYPE_VALUES[label] for label in question_type_labels]
-    st.caption("题型表示允许系统从这些类型中生成题目；题目数量决定总共生成几道题，并不是一个题型或一个词条固定对应一道题。")
-
-    if st.button("生成题目", type="primary"):
-        try:
-            clear_quiz_runtime_state()
-            payload = {
-                "concept": concept,
-                "num_questions": int(num_questions),
-                "question_types": question_types,
-                "difficulty": difficulty,
-            }
-            quiz_data = post_json("/api/quiz/generate", payload)
-            st.session_state["latest_quiz"] = quiz_data
-            st.success("题目生成成功")
-        except Exception as exc:
-            show_error(exc)
-
-    latest_quiz = st.session_state.get("latest_quiz")
-    if latest_quiz:
-        st.markdown("### 生成结果")
-        if st.button("清空答题反馈和质量自检结果", key="clear_quiz_runtime_state"):
-            clear_quiz_runtime_state()
-            st.rerun()
-        optimize_message = st.session_state.pop("quiz_optimize_message", None)
-        if optimize_message:
-            st.success(optimize_message)
-        questions = latest_quiz.get("questions", [])
-        for index, item in enumerate(questions):
-            question_id = item.get("id", index + 1)
-            question_type = item.get("type", "short_answer")
-            question_type_label = QUESTION_TYPE_LABELS.get(question_type, question_type)
-            submit_key = f"quiz_submit_result_{question_id}_{index}"
-
-            with st.expander(f"题目 {question_id}｜{question_type_label}", expanded=index == 0):
-                st.markdown("**题干**")
-                st.write(item.get("question", ""))
-
-                options = item.get("options")
-                answer_key = f"student_answer_{question_id}_{index}"
-
-                if question_type == "choice" and options:
-                    student_answer = st.radio(
-                        "请选择答案",
-                        options,
-                        key=answer_key,
-                    )
-                elif question_type == "multiple_choice" and options:
-                    selected = st.multiselect(
-                        "请选择所有正确答案",
-                        options,
-                        key=answer_key,
-                    )
-                    student_answer = "；".join(selected)
-                elif question_type == "true_false":
-                    tf_options = options or ["正确", "错误"]
-                    student_answer = st.radio(
-                        "请选择判断结果",
-                        tf_options,
-                        key=answer_key,
-                    )
+                index_result = post_json("/api/search/build_index", {})
+                if "error" in index_result:
+                    st.warning(index_result["error"])
                 else:
-                    student_answer = st.text_area(
-                        "请输入你的答案",
-                        key=answer_key,
-                        height=90,
+                    st.success(
+                        f"索引构建完成：{index_result.get('chunk_count', 0)} 个片段，"
+                        f"词表大小 {index_result.get('vocab_size', 0)}。"
                     )
+            except Exception as exc:
+                show_error(exc)
 
-                if st.button("提交本题并查看反馈", key=f"submit_quiz_{question_id}_{index}"):
+        st.divider()
+        st.header("学习者工具")
+
+        with st.expander("错题本", expanded=False):
+            st.caption("可以把暂时没掌握的知识点手动加入错题本，后续会影响薄弱诊断和推荐。")
+            manual_mistake_concept = st.text_input("知识点词条", key="manual_mistake_concept")
+            manual_mistake_note = st.text_area("备注", key="manual_mistake_note", height=80)
+
+            if st.button("加入错题本", key="add_manual_mistake"):
+                if not manual_mistake_concept.strip():
+                    st.warning("请先输入一个知识点词条。")
+                else:
                     try:
-                        submit_payload = {
-                            "concept": latest_quiz.get("concept", concept),
-                            "question": item.get("question", ""),
-                            "student_answer": student_answer,
-                            "reference_answer": item.get("answer", ""),
-                            "explanation": item.get("explanation", ""),
-                        }
-                        st.session_state[submit_key] = post_json("/api/quiz/submit", submit_payload)
+                        post_json(
+                            "/api/analytics/mistakes/manual",
+                            {
+                                "concept": manual_mistake_concept.strip(),
+                                "note": manual_mistake_note.strip(),
+                            },
+                        )
+                        st.success("已加入错题本。")
+                        st.session_state.pop("mistake_book_page_data", None)
                     except Exception as exc:
                         show_error(exc)
 
-                result = st.session_state.get(submit_key)
-                if result:
-                    st.markdown("**答题反馈**")
-                    col1, col2 = st.columns(2)
-                    col1.metric("得分", result.get("score", 0))
-                    col2.metric("是否正确", "是" if result.get("is_correct") else "否")
-                    st.write(result.get("feedback", ""))
-                    render_review_concepts(
-                        result.get("suggested_review", []),
-                        key_prefix=f"quiz_{question_id}_{index}",
+            try:
+                mistakes = get_json("/api/analytics/mistakes")
+                records = list(reversed(mistakes.get("records", [])))[:5]
+                if records:
+                    st.markdown("**最近错题词条**")
+                    for record in records:
+                        concept = record.get("concept", "未命名知识点")
+                        st.markdown(f"- **{concept}**")
+                else:
+                    st.caption("错题本暂时为空。")
+            except Exception as exc:
+                show_error(exc)
+
+        with st.expander("TodoList", expanded=False):
+            st.caption("可以把学习报告里的计划加入待办，也可以自己写下一步要做什么。")
+            todo_last_message = st.session_state.pop("todo_last_message", None)
+            if todo_last_message:
+                st.success(todo_last_message)
+
+            todo_content = st.text_input("新增待办", key="todo_content")
+            if st.button("添加待办", key="add_manual_todo"):
+                if not todo_content.strip():
+                    st.warning("请先写下一个待办事项。")
+                else:
+                    try:
+                        post_json(
+                            "/api/analytics/todos",
+                            {"content": todo_content.strip(), "source": "manual"},
+                        )
+                        st.success("已添加待办。")
+                        st.rerun()
+                    except Exception as exc:
+                        show_error(exc)
+
+            try:
+                todos = get_json("/api/analytics/todos").get("items", [])
+                if todos:
+                    for item in todos:
+                        todo_id = item.get("id")
+                        content = item.get("content", "")
+                        done = bool(item.get("done", False))
+                        row_cols = st.columns([0.82, 0.18])
+                        with row_cols[0]:
+                            checked = st.checkbox(
+                                content,
+                                value=done,
+                                key=f"todo_done_{todo_id}",
+                            )
+                        with row_cols[1]:
+                            remove_clicked = st.button("删除", key=f"delete_todo_{todo_id}")
+
+                        if checked != done:
+                            patch_json(f"/api/analytics/todos/{todo_id}", {"done": checked})
+                            st.rerun()
+                        if remove_clicked:
+                            delete_json(f"/api/analytics/todos/{todo_id}")
+                            st.rerun()
+                else:
+                    st.caption("TodoList 暂时为空。")
+            except Exception as exc:
+                show_error(exc)
+
+
+    tab_labels = ["学习Agent", "智能问答", "自动出题与答题", "错题本", "概念对比", "学习路径", "知识覆盖度", "学习诊断报告"]
+    qa_concept = st.query_params.get("qa_concept")
+    if qa_concept:
+        st.session_state["qa_question_input"] = f"请解释一下「{qa_concept}」这个知识点。"
+        st.session_state["selected_concept_card"] = qa_concept
+        st.session_state["active_tab"] = "智能问答"
+        st.query_params.clear()
+
+    if st.session_state.get("active_tab") not in tab_labels:
+        st.session_state["active_tab"] = "智能问答"
+
+    active_tab = st.radio(
+        "功能导航",
+        tab_labels,
+        key="active_tab",
+        horizontal=True,
+        label_visibility="collapsed",
+    )
+
+
+    if active_tab == "学习Agent":
+        st.subheader("NLP课程学习Agent")
+        st.caption(
+            "输入一个学习目标，Planner会在课程问答、概念对比、学习路径、自动出题、"
+            "学习诊断和Todo工具之间动态规划；评测Agent会独立检查结果并在必要时触发修正。"
+        )
+        st.session_state.setdefault(
+            "agent_goal_input",
+            "先解释Word2Vec和CBOW的关系，再为我生成两道练习题。",
+        )
+        agent_goal = st.text_area(
+            "学习目标",
+            key="agent_goal_input",
+            height=110,
+        )
+        limit_cols = st.columns(2)
+        with limit_cols[0]:
+            max_steps = st.slider("单轮最大执行步数", min_value=1, max_value=8, value=4)
+        with limit_cols[1]:
+            max_reflections = st.slider("最多反思重试次数", min_value=0, max_value=2, value=1)
+
+        if st.button("运行学习Agent", type="primary", key="run_learning_agent"):
+            payload = {
+                "goal": agent_goal,
+                "max_steps": max_steps,
+                "max_reflections": max_reflections,
+            }
+            if st.session_state.get("learning_agent_session_id"):
+                payload["session_id"] = st.session_state["learning_agent_session_id"]
+            try:
+                with st.spinner("Planner正在规划并调用学习工具..."):
+                    st.session_state["learning_agent_result"] = post_json(
+                        "/api/agent/run",
+                        payload,
                     )
-                    st.markdown("**参考答案**")
-                    st.write(item.get("answer", ""))
-                    st.markdown("**解析**")
-                    st.write(item.get("explanation", ""))
-                    render_sources(item.get("source_chunk_ids", []))
+                session_id = st.session_state["learning_agent_result"].get("session_id")
+                if session_id:
+                    st.session_state["learning_agent_session_id"] = session_id
+            except Exception as exc:
+                show_error(exc)
 
-        st.divider()
-        st.subheader("题目质量自检")
-        question_labels = [
-            f"题目 {item.get('id', idx + 1)}｜{QUESTION_TYPE_LABELS.get(item.get('type', 'short_answer'), item.get('type', 'short_answer'))}"
-            for idx, item in enumerate(questions)
-        ]
-        if question_labels:
-            selected_label = st.selectbox("选择要评估的题目", question_labels)
-            selected_index = question_labels.index(selected_label)
-            selected_question = questions[selected_index]
-            evaluation_key = f"quiz_eval_result_{selected_index}_{selected_question.get('id', selected_index + 1)}"
+        agent_result = st.session_state.get("learning_agent_result")
+        if agent_result:
+            status = agent_result.get("status", "failed")
+            status_text = {
+                "completed": "已完成并通过评测",
+                "max_steps": "达到最大步数",
+                "failed": "执行失败",
+                "needs_revision": "达到重试上限，仍需修改",
+                "review_failed": "执行完成，但独立评测暂不可用",
+            }.get(status, status)
+            st.markdown("### Agent结果")
+            if status == "completed":
+                st.success(status_text)
+            else:
+                st.warning(status_text)
+            st.write(agent_result.get("final_answer", ""))
 
-            if st.button("评估所选题目质量"):
-                try:
-                    eval_payload = {
-                        "concept": latest_quiz.get("concept", concept),
-                        "type": selected_question.get("type", "short_answer"),
-                        "question": selected_question.get("question", ""),
-                        "options": selected_question.get("options"),
-                        "answer": selected_question.get("answer", ""),
-                        "explanation": selected_question.get("explanation", ""),
-                        "difficulty": difficulty,
+            review = agent_result.get("review")
+            if review:
+                st.markdown("### 评测/反思Agent")
+                score_cols = st.columns(4)
+                score_cols[0].metric("执行轮次", agent_result.get("attempt_count", 1))
+                score_cols[1].metric("目标完成度", f"{review.get('goal_completion', 0):.0%}")
+                score_cols[2].metric("课程依据", f"{review.get('grounding', 0):.0%}")
+                score_cols[3].metric("工具可靠性", f"{review.get('tool_reliability', 0):.0%}")
+
+                verdict_text = "通过" if review.get("verdict") == "pass" else "需要修改"
+                st.write(f"**评测结论：{verdict_text}**")
+                for issue in review.get("issues", []):
+                    st.warning(issue)
+                if review.get("feedback"):
+                    st.info(f"反思建议：{review.get('feedback')}")
+
+                review_history = agent_result.get("review_history", [])
+                if len(review_history) > 1:
+                    with st.expander("查看各轮评测记录"):
+                        st.dataframe(
+                            pd.DataFrame([
+                                {
+                                    "轮次": item.get("attempt", index),
+                                    "结论": "通过" if item.get("verdict") == "pass" else "修改",
+                                    "目标完成度": item.get("goal_completion", 0),
+                                    "课程依据": item.get("grounding", 0),
+                                    "工具可靠性": item.get("tool_reliability", 0),
+                                    "修改建议": item.get("feedback", ""),
+                                }
+                                for index, item in enumerate(review_history, start=1)
+                            ]),
+                            use_container_width=True,
+                            hide_index=True,
+                        )
+
+            next_actions = agent_result.get("next_actions", [])
+            if next_actions:
+                st.markdown("**下一步行动**")
+                for action in next_actions:
+                    st.markdown(f"- {action}")
+
+            tool_calls = agent_result.get("tool_calls", [])
+            st.markdown("### Tool Calling轨迹")
+            if tool_calls:
+                rows = [
+                    {
+                        "轮次": item.get("attempt", 1),
+                        "步骤": item.get("step"),
+                        "工具": item.get("tool", ""),
+                        "状态": item.get("status", ""),
+                        "错误": item.get("error", ""),
                     }
-                    st.session_state[evaluation_key] = post_json("/api/quiz/evaluate", eval_payload)
+                    for item in tool_calls
+                ]
+                st.dataframe(pd.DataFrame(rows), use_container_width=True, hide_index=True)
+                with st.expander("查看工具参数与Observation"):
+                    st.json(tool_calls)
+            else:
+                st.info("本次目标由Planner直接完成，没有调用外部工具。")
+
+            trace = agent_result.get("trace", [])
+            with st.expander("查看Planner–Executor完整Trace"):
+                st.dataframe(pd.DataFrame(trace), use_container_width=True, hide_index=True)
+
+
+    if active_tab == "智能问答":
+        st.subheader("Graph-RAG 智能问答")
+        if "qa_question_input" not in st.session_state:
+            st.session_state["qa_question_input"] = "词嵌入是什么？Word2Vec 和它有什么关系？"
+
+        followup_message = st.session_state.pop("followup_message", None)
+        if followup_message:
+            st.success(followup_message)
+
+        with st.expander("基于学习历史推荐的知识点", expanded=False):
+            col_refresh, col_hint = st.columns([1, 4])
+            with col_refresh:
+                refresh_recommendations = st.button("刷新推荐", key="refresh_qa_recommendations")
+            with col_hint:
+                st.caption("推荐会结合智能问答历史、错题本记录、知识图谱关联和知识覆盖度。")
+
+            if refresh_recommendations or "qa_recommended_concepts" not in st.session_state:
+                try:
+                    st.session_state["qa_recommended_concepts"] = get_json("/api/analytics/recommendations?limit=8")
                 except Exception as exc:
                     show_error(exc)
 
-            result = st.session_state.get(evaluation_key)
-            if result:
-                st.markdown("**质量自检结果**")
-                score_comments = result.get("score_comments", {})
-                st.dataframe(
-                    pd.DataFrame(
-                        [
-                            {
-                                "指标": "总体质量",
-                                "分数": result.get("overall_score", 0),
-                                "评价": score_comments.get("overall_score", ""),
-                            },
-                            {
-                                "指标": "题干清晰度",
-                                "分数": result.get("clarity_score", 0),
-                                "评价": score_comments.get("clarity_score", ""),
-                            },
-                            {
-                                "指标": "答案正确性",
-                                "分数": result.get("correctness_score", 0),
-                                "评价": score_comments.get("correctness_score", ""),
-                            },
-                            {
-                                "指标": "难度匹配度",
-                                "分数": result.get("difficulty_match_score", 0),
-                                "评价": score_comments.get("difficulty_match_score", ""),
-                            },
-                            {
-                                "指标": "依据充分性",
-                                "分数": result.get("evidence_score", 0),
-                                "评价": score_comments.get("evidence_score", ""),
-                            },
-                        ]
-                    ),
-                    use_container_width=True,
-                    hide_index=True,
+            recommended = st.session_state.get("qa_recommended_concepts", {}).get("concepts", [])
+            if recommended:
+                concepts = [item.get("concept", "") for item in recommended]
+                render_review_concepts(concepts, label="推荐追问", key_prefix="qa_history")
+                if st.checkbox("查看推荐依据", key="show_qa_recommendation_reasons"):
+                    rows = [
+                        {
+                            "知识点": item.get("concept", ""),
+                            "推荐依据": item.get("reason", ""),
+                            "来源": recommendation_source_text(item.get("source", "")),
+                        }
+                        for item in recommended
+                    ]
+                    st.dataframe(pd.DataFrame(rows), use_container_width=True, hide_index=True)
+            else:
+                st.info("暂无推荐知识点。可以先进行问答、出题或答题后再刷新。")
+
+        question = st.text_area(
+            "请输入你的问题",
+            height=100,
+            key="qa_question_input",
+        )
+
+        should_run_qa = st.button("生成回答", type="primary")
+
+        if should_run_qa:
+            try:
+                data = post_json("/api/rag/ask", {"question": question})
+                st.markdown("### 回答")
+                st.markdown(normalize_answer_for_display(data.get("answer", "")))
+
+                render_evidence_overview(
+                    data.get("cited_evidence_items", []),
+                    data.get("cited_triples", []),
                 )
-                st.markdown("**发现的问题**")
-                problems = result.get("problems", [])
-                if problems:
-                    for problem in problems:
-                        st.write(f"- {problem}")
-                else:
-                    st.success("暂无明显问题。")
 
-                st.markdown("**修改建议**")
-                suggestions = result.get("suggestions", [])
-                if suggestions:
-                    for suggestion in suggestions:
-                        st.write(f"- {suggestion}")
-                else:
-                    st.info("暂无必须修改的地方，可以保留当前题目。")
+                evidence_title, evidence_detail = evidence_text(
+                    data.get("evidence_level", "low"),
+                    data.get("evidence_summary", ""),
+                )
+                with st.expander("查看全部证据与图谱", expanded=False):
+                    st.info(f"{evidence_title}：{evidence_detail}")
+                    st.caption("该等级反映检索信号强弱，不等同于答案已经被人工验证。")
+                    if data.get("evidence_items"):
+                        st.dataframe(
+                            pd.DataFrame(
+                                [
+                                    {
+                                        "编号": item.get("evidence_id", ""),
+                                        "课程资料": format_course_source(
+                                            item.get("source", ""), item.get("page", 0)
+                                        ),
+                                        "匹配方式": (
+                                            "语义命中"
+                                            if item.get("retrieval_reason") == "semantic"
+                                            else "相邻页上下文"
+                                        ),
+                                        "短摘录": item.get("excerpt", ""),
+                                    }
+                                    for item in data.get("evidence_items", [])
+                                ]
+                            ),
+                            use_container_width=True,
+                            hide_index=True,
+                        )
+                    render_kg_relations(data.get("related_triples", []))
+            except Exception as exc:
+                show_error(exc)
 
-                if st.button("根据自检结果自动优化并替换当前题目", key=f"optimize_quiz_{selected_index}"):
+
+    if active_tab == "自动出题与答题":
+        st.subheader("自动出题")
+        if "quiz_concept_input" not in st.session_state:
+            st.session_state["quiz_concept_input"] = "词嵌入"
+
+        concept_message = st.session_state.pop("quiz_concept_message", None)
+        if concept_message:
+            st.success(concept_message)
+
+        concept = st.text_input("知识点", key="quiz_concept_input")
+
+        with st.expander("基于学习历史推荐的出题知识点", expanded=False):
+            col_refresh, col_hint = st.columns([1, 4])
+            with col_refresh:
+                refresh_quiz_recommendations = st.button("刷新推荐", key="refresh_quiz_recommendations")
+            with col_hint:
+                st.caption("推荐会结合错题本、智能问答历史、知识图谱关联和知识覆盖度。")
+
+            if refresh_quiz_recommendations or "quiz_recommended_concepts" not in st.session_state:
+                try:
+                    st.session_state["quiz_recommended_concepts"] = get_json("/api/analytics/recommendations?limit=8")
+                except Exception as exc:
+                    show_error(exc)
+
+            quiz_recommended = st.session_state.get("quiz_recommended_concepts", {}).get("concepts", [])
+            if quiz_recommended:
+                unique_concepts = list(dict.fromkeys([item.get("concept", "") for item in quiz_recommended if item.get("concept", "")]))
+                for row_start in range(0, len(unique_concepts), 4):
+                    cols = st.columns(4, gap="small")
+                    for col_offset, recommended_concept in enumerate(unique_concepts[row_start:row_start + 4]):
+                        index = row_start + col_offset
+                        with cols[col_offset]:
+                            st.button(
+                                f"› {recommended_concept}",
+                                key=f"quiz_recommend_{row_start}_{index}_{recommended_concept}",
+                                help=f"点击后用「{recommended_concept}」作为出题知识点",
+                                use_container_width=True,
+                                on_click=set_quiz_concept,
+                                args=(str(recommended_concept),),
+                            )
+                if st.checkbox("查看推荐依据", key="show_quiz_recommendation_reasons"):
+                    rows = [
+                        {
+                            "知识点": item.get("concept", ""),
+                            "推荐依据": item.get("reason", ""),
+                            "来源": recommendation_source_text(item.get("source", "")),
+                        }
+                        for item in quiz_recommended
+                    ]
+                    st.dataframe(pd.DataFrame(rows), use_container_width=True, hide_index=True)
+            else:
+                st.info("暂无推荐知识点。可以先进行问答、出题或答题后再刷新。")
+
+        col1, col2 = st.columns(2)
+        with col1:
+            num_questions = st.number_input("题目数量", min_value=1, max_value=10, value=3)
+        with col2:
+            difficulty = st.selectbox("难度", ["easy", "medium", "hard"], index=1)
+
+        question_type_labels = st.multiselect(
+            "题型",
+            list(QUESTION_TYPE_VALUES.keys()),
+            default=["单选题", "填空题", "简答题"],
+        )
+        question_types = [QUESTION_TYPE_VALUES[label] for label in question_type_labels]
+        st.caption("题型表示允许系统从这些类型中生成题目；题目数量决定总共生成几道题，并不是一个题型或一个词条固定对应一道题。")
+
+        if st.button("生成题目", type="primary"):
+            try:
+                clear_quiz_runtime_state()
+                payload = {
+                    "concept": concept,
+                    "num_questions": int(num_questions),
+                    "question_types": question_types,
+                    "difficulty": difficulty,
+                }
+                quiz_data = post_json("/api/quiz/generate", payload)
+                st.session_state["latest_quiz"] = quiz_data
+                st.success("题目生成成功")
+            except Exception as exc:
+                show_error(exc)
+
+        latest_quiz = st.session_state.get("latest_quiz")
+        if latest_quiz:
+            st.markdown("### 生成结果")
+            if st.button("清空答题反馈和质量自检结果", key="clear_quiz_runtime_state"):
+                clear_quiz_runtime_state()
+                st.rerun()
+            optimize_message = st.session_state.pop("quiz_optimize_message", None)
+            if optimize_message:
+                st.success(optimize_message)
+            questions = latest_quiz.get("questions", [])
+            for index, item in enumerate(questions):
+                question_id = item.get("id", index + 1)
+                question_type = item.get("type", "short_answer")
+                question_type_label = QUESTION_TYPE_LABELS.get(question_type, question_type)
+                submit_key = f"quiz_submit_result_{question_id}_{index}"
+
+                with st.expander(f"题目 {question_id}｜{question_type_label}", expanded=index == 0):
+                    st.markdown("**题干**")
+                    st.write(item.get("question", ""))
+
+                    options = item.get("options")
+                    answer_key = f"student_answer_{question_id}_{index}"
+
+                    if question_type == "choice" and options:
+                        student_answer = st.radio(
+                            "请选择答案",
+                            options,
+                            key=answer_key,
+                        )
+                    elif question_type == "multiple_choice" and options:
+                        selected = st.multiselect(
+                            "请选择所有正确答案",
+                            options,
+                            key=answer_key,
+                        )
+                        student_answer = "；".join(selected)
+                    elif question_type == "true_false":
+                        tf_options = options or ["正确", "错误"]
+                        student_answer = st.radio(
+                            "请选择判断结果",
+                            tf_options,
+                            key=answer_key,
+                        )
+                    else:
+                        student_answer = st.text_area(
+                            "请输入你的答案",
+                            key=answer_key,
+                            height=90,
+                        )
+
+                    if st.button("提交本题并查看反馈", key=f"submit_quiz_{question_id}_{index}"):
+                        try:
+                            submit_payload = {
+                                "concept": latest_quiz.get("concept", concept),
+                                "question": item.get("question", ""),
+                                "student_answer": student_answer,
+                                "reference_answer": item.get("answer", ""),
+                                "explanation": item.get("explanation", ""),
+                            }
+                            st.session_state[submit_key] = post_json("/api/quiz/submit", submit_payload)
+                        except Exception as exc:
+                            show_error(exc)
+
+                    result = st.session_state.get(submit_key)
+                    if result:
+                        st.markdown("**答题反馈**")
+                        col1, col2 = st.columns(2)
+                        col1.metric("得分", result.get("score", 0))
+                        col2.metric("是否正确", "是" if result.get("is_correct") else "否")
+                        st.write(result.get("feedback", ""))
+                        render_review_concepts(
+                            result.get("suggested_review", []),
+                            key_prefix=f"quiz_{question_id}_{index}",
+                        )
+                        st.markdown("**参考答案**")
+                        st.write(item.get("answer", ""))
+                        st.markdown("**解析**")
+                        st.write(item.get("explanation", ""))
+                        render_sources(item.get("source_chunk_ids", []))
+
+            st.divider()
+            st.subheader("题目质量自检")
+            question_labels = [
+                f"题目 {item.get('id', idx + 1)}｜{QUESTION_TYPE_LABELS.get(item.get('type', 'short_answer'), item.get('type', 'short_answer'))}"
+                for idx, item in enumerate(questions)
+            ]
+            if question_labels:
+                selected_label = st.selectbox("选择要评估的题目", question_labels)
+                selected_index = question_labels.index(selected_label)
+                selected_question = questions[selected_index]
+                evaluation_key = f"quiz_eval_result_{selected_index}_{selected_question.get('id', selected_index + 1)}"
+
+                if st.button("评估所选题目质量"):
                     try:
-                        optimize_payload = {
+                        eval_payload = {
                             "concept": latest_quiz.get("concept", concept),
                             "type": selected_question.get("type", "short_answer"),
                             "question": selected_question.get("question", ""),
@@ -2001,216 +1937,287 @@ if active_tab == "自动出题与答题":
                             "answer": selected_question.get("answer", ""),
                             "explanation": selected_question.get("explanation", ""),
                             "difficulty": difficulty,
-                            "problems": problems,
-                            "suggestions": suggestions,
-                            "score_comments": score_comments,
                         }
-                        optimized = post_json("/api/quiz/optimize", optimize_payload)
-                        optimized_question = optimized.get("optimized_question", {})
-                        optimized_question["id"] = selected_question.get("id", selected_index + 1)
-                        latest_quiz["questions"][selected_index] = optimized_question
-                        st.session_state["latest_quiz"] = latest_quiz
-                        st.session_state.pop(evaluation_key, None)
-                        notes = optimized.get("optimization_notes", [])
-                        if notes:
-                            st.session_state["quiz_optimize_message"] = "；".join(notes)
-                        else:
-                            st.session_state["quiz_optimize_message"] = "已根据自检结果优化并替换当前题目。"
-                        st.rerun()
+                        st.session_state[evaluation_key] = post_json("/api/quiz/evaluate", eval_payload)
                     except Exception as exc:
                         show_error(exc)
 
+                result = st.session_state.get(evaluation_key)
+                if result:
+                    st.markdown("**质量自检结果**")
+                    score_comments = result.get("score_comments", {})
+                    st.dataframe(
+                        pd.DataFrame(
+                            [
+                                {
+                                    "指标": "总体质量",
+                                    "分数": result.get("overall_score", 0),
+                                    "评价": score_comments.get("overall_score", ""),
+                                },
+                                {
+                                    "指标": "题干清晰度",
+                                    "分数": result.get("clarity_score", 0),
+                                    "评价": score_comments.get("clarity_score", ""),
+                                },
+                                {
+                                    "指标": "答案正确性",
+                                    "分数": result.get("correctness_score", 0),
+                                    "评价": score_comments.get("correctness_score", ""),
+                                },
+                                {
+                                    "指标": "难度匹配度",
+                                    "分数": result.get("difficulty_match_score", 0),
+                                    "评价": score_comments.get("difficulty_match_score", ""),
+                                },
+                                {
+                                    "指标": "依据充分性",
+                                    "分数": result.get("evidence_score", 0),
+                                    "评价": score_comments.get("evidence_score", ""),
+                                },
+                            ]
+                        ),
+                        use_container_width=True,
+                        hide_index=True,
+                    )
+                    st.markdown("**发现的问题**")
+                    problems = result.get("problems", [])
+                    if problems:
+                        for problem in problems:
+                            st.write(f"- {problem}")
+                    else:
+                        st.success("暂无明显问题。")
 
-if active_tab == "错题本":
-    st.subheader("错题本")
-    st.caption("这里集中复习自动记录和手动加入的薄弱词条，可以继续追问、出题练习或加入待办。")
+                    st.markdown("**修改建议**")
+                    suggestions = result.get("suggestions", [])
+                    if suggestions:
+                        for suggestion in suggestions:
+                            st.write(f"- {suggestion}")
+                    else:
+                        st.info("暂无必须修改的地方，可以保留当前题目。")
 
-    if st.button("刷新错题本", type="primary", key="refresh_mistake_book"):
-        try:
-            st.session_state["mistake_book_page_data"] = get_json("/api/analytics/mistakes")
-        except Exception as exc:
-            show_error(exc)
+                    if st.button("根据自检结果自动优化并替换当前题目", key=f"optimize_quiz_{selected_index}"):
+                        try:
+                            optimize_payload = {
+                                "concept": latest_quiz.get("concept", concept),
+                                "type": selected_question.get("type", "short_answer"),
+                                "question": selected_question.get("question", ""),
+                                "options": selected_question.get("options"),
+                                "answer": selected_question.get("answer", ""),
+                                "explanation": selected_question.get("explanation", ""),
+                                "difficulty": difficulty,
+                                "problems": problems,
+                                "suggestions": suggestions,
+                                "score_comments": score_comments,
+                            }
+                            optimized = post_json("/api/quiz/optimize", optimize_payload)
+                            optimized_question = optimized.get("optimized_question", {})
+                            optimized_question["id"] = selected_question.get("id", selected_index + 1)
+                            latest_quiz["questions"][selected_index] = optimized_question
+                            st.session_state["latest_quiz"] = latest_quiz
+                            st.session_state.pop(evaluation_key, None)
+                            notes = optimized.get("optimization_notes", [])
+                            if notes:
+                                st.session_state["quiz_optimize_message"] = "；".join(notes)
+                            else:
+                                st.session_state["quiz_optimize_message"] = "已根据自检结果优化并替换当前题目。"
+                            st.rerun()
+                        except Exception as exc:
+                            show_error(exc)
 
-    if "mistake_book_page_data" not in st.session_state:
-        try:
-            st.session_state["mistake_book_page_data"] = get_json("/api/analytics/mistakes")
-        except Exception as exc:
-            show_error(exc)
 
-    mistake_book_data = st.session_state.get("mistake_book_page_data")
-    if mistake_book_data:
-        render_mistake_book(mistake_book_data)
+    if active_tab == "错题本":
+        st.subheader("错题本")
+        st.caption("这里集中复习自动记录和手动加入的薄弱词条，可以继续追问、出题练习或加入待办。")
 
-
-if active_tab == "概念对比":
-    st.subheader("易混概念对比")
-    st.caption("这里更适合做“辨析训练”：系统会突出二者区别、易混原因、判断规则和一道辨析小题。")
-
-    st.session_state.setdefault("compare_concept_a", "CBOW")
-    st.session_state.setdefault("compare_concept_b", "Skip-gram")
-
-    with st.expander("推荐易混概念", expanded=True):
-        col_refresh, col_hint = st.columns([1, 4])
-        with col_refresh:
-            refresh_compare_pairs = st.button("刷新推荐")
-        with col_hint:
-            st.caption("推荐会优先结合学习报告/以往问答记录，再补充知识图谱中的相关概念。")
-
-        if refresh_compare_pairs or "compare_recommendations" not in st.session_state:
+        if st.button("刷新错题本", type="primary", key="refresh_mistake_book"):
             try:
-                st.session_state["compare_recommendations"] = get_json("/api/compare/recommend?limit=8")
+                st.session_state["mistake_book_page_data"] = get_json("/api/analytics/mistakes")
             except Exception as exc:
                 show_error(exc)
 
-        recommendations = st.session_state.get("compare_recommendations", {}).get("pairs", [])
-        if recommendations:
-            for pair_index, pair in enumerate(recommendations):
-                label = f"{pair.get('concept_a', '')} vs {pair.get('concept_b', '')}"
-                reason = pair.get("reason", "")
-                source = "学习记录" if pair.get("source") == "history" else "知识图谱"
-                cols = st.columns([2, 5, 1])
-                cols[0].button(
-                    label,
-                    key=f"compare_pair_{pair_index}_{label}",
-                    use_container_width=True,
-                    on_click=set_compare_pair,
-                    args=(pair.get("concept_a", ""), pair.get("concept_b", "")),
-                )
-                cols[1].write(reason)
-                cols[2].caption(source)
-        else:
-            st.info("暂时没有可推荐的概念对，可以先手动输入两个概念。")
-
-    col1, col2 = st.columns(2)
-    with col1:
-        concept_a = st.text_input("概念 A", key="compare_concept_a")
-    with col2:
-        concept_b = st.text_input("概念 B", key="compare_concept_b")
-
-    if st.button("生成概念对比", type="primary"):
-        try:
-            data = post_json(
-                "/api/compare/concepts",
-                {"concept_a": concept_a, "concept_b": concept_b},
-            )
-            st.markdown("### 对比结果")
-            st.write(data.get("answer", ""))
-            with st.expander("课程资料来源"):
-                render_sources(data.get("source_chunk_ids", []))
-            with st.expander("知识图谱关系"):
-                compare_triples = filter_compare_triples(
-                    data.get("related_triples", []),
-                    concept_a,
-                    concept_b,
-                )
-                if compare_triples:
-                    render_kg_relations(compare_triples)
-                else:
-                    st.info("暂无只围绕这两个概念的直接知识图谱关系。")
-        except Exception as exc:
-            show_error(exc)
-
-
-if active_tab == "学习路径":
-    st.subheader("学习路径推荐")
-    st.caption("这里专注于“按什么顺序学”：展示先修路径、路径关系和学完后的下一步探索。")
-    if "learning_path_target_input" not in st.session_state:
-        st.session_state["learning_path_target_input"] = "Word2Vec"
-
-    learning_path_message = st.session_state.pop("learning_path_message", None)
-    if learning_path_message:
-        st.success(learning_path_message)
-
-    target_entity = st.text_input("目标知识点", key="learning_path_target_input")
-
-    with st.expander("基于学习历史推荐的路径目标", expanded=False):
-        col_refresh, col_hint = st.columns([1, 4])
-        with col_refresh:
-            refresh_path_recommendations = st.button("刷新推荐", key="refresh_path_recommendations")
-        with col_hint:
-            st.caption("推荐会结合错题本、问答历史、知识图谱关联和知识覆盖度，帮助你选择下一条学习路径的目标。")
-
-        if refresh_path_recommendations or "path_recommended_concepts" not in st.session_state:
+        if "mistake_book_page_data" not in st.session_state:
             try:
-                st.session_state["path_recommended_concepts"] = get_json("/api/analytics/recommendations?limit=8")
+                st.session_state["mistake_book_page_data"] = get_json("/api/analytics/mistakes")
             except Exception as exc:
                 show_error(exc)
 
-        path_recommended = st.session_state.get("path_recommended_concepts", {}).get("concepts", [])
-        if path_recommended:
-            unique_concepts = list(dict.fromkeys([item.get("concept", "") for item in path_recommended if item.get("concept", "")]))
-            for row_start in range(0, len(unique_concepts), 4):
-                cols = st.columns(4, gap="small")
-                for col_offset, recommended_concept in enumerate(unique_concepts[row_start:row_start + 4]):
-                    index = row_start + col_offset
-                    with cols[col_offset]:
-                        st.button(
-                            f"› {recommended_concept}",
-                            key=f"path_recommend_{row_start}_{index}_{recommended_concept}",
-                            help=f"点击后用「{recommended_concept}」作为学习路径目标",
-                            use_container_width=True,
-                            on_click=set_learning_path_target,
-                            args=(str(recommended_concept),),
-                        )
-            if st.checkbox("查看推荐依据", key="show_path_recommendation_reasons"):
-                rows = [
-                    {
-                        "知识点": item.get("concept", ""),
-                        "推荐依据": item.get("reason", ""),
-                        "来源": recommendation_source_text(item.get("source", "")),
-                    }
-                    for item in path_recommended
-                ]
-                st.dataframe(pd.DataFrame(rows), use_container_width=True, hide_index=True)
+        mistake_book_data = st.session_state.get("mistake_book_page_data")
+        if mistake_book_data:
+            render_mistake_book(mistake_book_data)
+
+
+    if active_tab == "概念对比":
+        st.subheader("易混概念对比")
+        st.caption("这里更适合做“辨析训练”：系统会突出二者区别、易混原因、判断规则和一道辨析小题。")
+
+        st.session_state.setdefault("compare_concept_a", "CBOW")
+        st.session_state.setdefault("compare_concept_b", "Skip-gram")
+
+        with st.expander("推荐易混概念", expanded=True):
+            col_refresh, col_hint = st.columns([1, 4])
+            with col_refresh:
+                refresh_compare_pairs = st.button("刷新推荐")
+            with col_hint:
+                st.caption("推荐会优先结合学习报告/以往问答记录，再补充知识图谱中的相关概念。")
+
+            if refresh_compare_pairs or "compare_recommendations" not in st.session_state:
+                try:
+                    st.session_state["compare_recommendations"] = get_json("/api/compare/recommend?limit=8")
+                except Exception as exc:
+                    show_error(exc)
+
+            recommendations = st.session_state.get("compare_recommendations", {}).get("pairs", [])
+            if recommendations:
+                for pair_index, pair in enumerate(recommendations):
+                    label = f"{pair.get('concept_a', '')} vs {pair.get('concept_b', '')}"
+                    reason = pair.get("reason", "")
+                    source = "学习记录" if pair.get("source") == "history" else "知识图谱"
+                    cols = st.columns([2, 5, 1])
+                    cols[0].button(
+                        label,
+                        key=f"compare_pair_{pair_index}_{label}",
+                        use_container_width=True,
+                        on_click=set_compare_pair,
+                        args=(pair.get("concept_a", ""), pair.get("concept_b", "")),
+                    )
+                    cols[1].write(reason)
+                    cols[2].caption(source)
+            else:
+                st.info("暂时没有可推荐的概念对，可以先手动输入两个概念。")
+
+        col1, col2 = st.columns(2)
+        with col1:
+            concept_a = st.text_input("概念 A", key="compare_concept_a")
+        with col2:
+            concept_b = st.text_input("概念 B", key="compare_concept_b")
+
+        if st.button("生成概念对比", type="primary"):
+            try:
+                data = post_json(
+                    "/api/compare/concepts",
+                    {"concept_a": concept_a, "concept_b": concept_b},
+                )
+                st.markdown("### 对比结果")
+                st.write(data.get("answer", ""))
+                with st.expander("课程资料来源"):
+                    render_sources(data.get("source_chunk_ids", []))
+                with st.expander("知识图谱关系"):
+                    compare_triples = filter_compare_triples(
+                        data.get("related_triples", []),
+                        concept_a,
+                        concept_b,
+                    )
+                    if compare_triples:
+                        render_kg_relations(compare_triples)
+                    else:
+                        st.info("暂无只围绕这两个概念的直接知识图谱关系。")
+            except Exception as exc:
+                show_error(exc)
+
+
+    if active_tab == "学习路径":
+        st.subheader("学习路径推荐")
+        st.caption("这里专注于“按什么顺序学”：展示先修路径、路径关系和学完后的下一步探索。")
+        if "learning_path_target_input" not in st.session_state:
+            st.session_state["learning_path_target_input"] = "Word2Vec"
+
+        learning_path_message = st.session_state.pop("learning_path_message", None)
+        if learning_path_message:
+            st.success(learning_path_message)
+
+        target_entity = st.text_input("目标知识点", key="learning_path_target_input")
+
+        with st.expander("基于学习历史推荐的路径目标", expanded=False):
+            col_refresh, col_hint = st.columns([1, 4])
+            with col_refresh:
+                refresh_path_recommendations = st.button("刷新推荐", key="refresh_path_recommendations")
+            with col_hint:
+                st.caption("推荐会结合错题本、问答历史、知识图谱关联和知识覆盖度，帮助你选择下一条学习路径的目标。")
+
+            if refresh_path_recommendations or "path_recommended_concepts" not in st.session_state:
+                try:
+                    st.session_state["path_recommended_concepts"] = get_json("/api/analytics/recommendations?limit=8")
+                except Exception as exc:
+                    show_error(exc)
+
+            path_recommended = st.session_state.get("path_recommended_concepts", {}).get("concepts", [])
+            if path_recommended:
+                unique_concepts = list(dict.fromkeys([item.get("concept", "") for item in path_recommended if item.get("concept", "")]))
+                for row_start in range(0, len(unique_concepts), 4):
+                    cols = st.columns(4, gap="small")
+                    for col_offset, recommended_concept in enumerate(unique_concepts[row_start:row_start + 4]):
+                        index = row_start + col_offset
+                        with cols[col_offset]:
+                            st.button(
+                                f"› {recommended_concept}",
+                                key=f"path_recommend_{row_start}_{index}_{recommended_concept}",
+                                help=f"点击后用「{recommended_concept}」作为学习路径目标",
+                                use_container_width=True,
+                                on_click=set_learning_path_target,
+                                args=(str(recommended_concept),),
+                            )
+                if st.checkbox("查看推荐依据", key="show_path_recommendation_reasons"):
+                    rows = [
+                        {
+                            "知识点": item.get("concept", ""),
+                            "推荐依据": item.get("reason", ""),
+                            "来源": recommendation_source_text(item.get("source", "")),
+                        }
+                        for item in path_recommended
+                    ]
+                    st.dataframe(pd.DataFrame(rows), use_container_width=True, hide_index=True)
+            else:
+                st.info("暂无推荐知识点。可以先进行问答、出题或答题后再刷新。")
+
+        if st.button("生成学习路径", type="primary"):
+            try:
+                data = post_json("/api/learning/path", {"target_entity": target_entity})
+                st.session_state["learning_path_result"] = data
+                st.session_state["learning_path_result_target"] = target_entity
+            except Exception as exc:
+                show_error(exc)
+
+        path_result = st.session_state.get("learning_path_result")
+        if path_result:
+            st.markdown("### 推荐路径")
+            result_target = st.session_state.get("learning_path_result_target")
+            if result_target:
+                st.caption(f"当前路径目标：{result_target}")
+            render_learning_path(path_result)
+
+
+    if active_tab == "知识覆盖度":
+        st.subheader("知识覆盖度")
+        st.write("系统会统计你在智能问答、自动出题、概念对比和学习路径中使用过的知识点。")
+
+        st.caption("这里更像课程地图：查看哪些知识点已经触达、哪些还没覆盖，以及图谱节点状态。")
+        if st.button("刷新覆盖度", key="refresh_coverage"):
+            try:
+                st.session_state["coverage_data"] = get_json("/api/analytics/coverage")
+            except Exception as exc:
+                show_error(exc)
+
+        coverage_data = st.session_state.get("coverage_data")
+        if coverage_data:
+            render_coverage(coverage_data)
         else:
-            st.info("暂无推荐知识点。可以先进行问答、出题或答题后再刷新。")
-
-    if st.button("生成学习路径", type="primary"):
-        try:
-            data = post_json("/api/learning/path", {"target_entity": target_entity})
-            st.session_state["learning_path_result"] = data
-            st.session_state["learning_path_result_target"] = target_entity
-        except Exception as exc:
-            show_error(exc)
-
-    path_result = st.session_state.get("learning_path_result")
-    if path_result:
-        st.markdown("### 推荐路径")
-        result_target = st.session_state.get("learning_path_result_target")
-        if result_target:
-            st.caption(f"当前路径目标：{result_target}")
-        render_learning_path(path_result)
+            st.info("点击“刷新覆盖度”后查看课程知识图谱覆盖情况。")
 
 
-if active_tab == "知识覆盖度":
-    st.subheader("知识覆盖度")
-    st.write("系统会统计你在智能问答、自动出题、概念对比和学习路径中使用过的知识点。")
+    if active_tab == "学习诊断报告":
+        st.subheader("学习诊断报告")
+        st.caption("这里更像个人诊断：结合覆盖记录、错题本和知识图谱关系，生成学习建议。")
+        if st.button("生成/刷新学习报告", type="primary", key="refresh_learning_report"):
+            try:
+                st.session_state["learning_report_data"] = get_json("/api/analytics/report")
+            except Exception as exc:
+                show_error(exc)
 
-    st.caption("这里更像课程地图：查看哪些知识点已经触达、哪些还没覆盖，以及图谱节点状态。")
-    if st.button("刷新覆盖度", key="refresh_coverage"):
-        try:
-            st.session_state["coverage_data"] = get_json("/api/analytics/coverage")
-        except Exception as exc:
-            show_error(exc)
+        report_data = st.session_state.get("learning_report_data")
+        if report_data:
+            render_learning_report(report_data)
+        else:
+            st.info("点击“生成/刷新学习报告”后查看个人学习诊断。")
 
-    coverage_data = st.session_state.get("coverage_data")
-    if coverage_data:
-        render_coverage(coverage_data)
-    else:
-        st.info("点击“刷新覆盖度”后查看课程知识图谱覆盖情况。")
-
-
-if active_tab == "学习诊断报告":
-    st.subheader("学习诊断报告")
-    st.caption("这里更像个人诊断：结合覆盖记录、错题本和知识图谱关系，生成学习建议。")
-    if st.button("生成/刷新学习报告", type="primary", key="refresh_learning_report"):
-        try:
-            st.session_state["learning_report_data"] = get_json("/api/analytics/report")
-        except Exception as exc:
-            show_error(exc)
-
-    report_data = st.session_state.get("learning_report_data")
-    if report_data:
-        render_learning_report(report_data)
-    else:
-        st.info("点击“生成/刷新学习报告”后查看个人学习诊断。")
+if __name__ == "__main__":
+    render_app()
