@@ -13,8 +13,8 @@ from deployment_runtime import (
     build_local_api_session,
     get_local_api_client,
     install_local_api_client,
-    resolve_frontend_renderer,
 )
+from frontend_runtime import resolve_frontend_renderer
 
 
 class DeploymentRuntimeTest(unittest.TestCase):

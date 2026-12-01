@@ -14,11 +14,8 @@ from pathlib import Path
 from fastapi.testclient import TestClient
 import streamlit as st
 
-from deployment_runtime import (
-    build_backend_environment,
-    install_local_api_client,
-    resolve_frontend_renderer,
-)
+from deployment_runtime import build_backend_environment, install_local_api_client
+from frontend_runtime import resolve_frontend_renderer
 
 
 ROOT = Path(__file__).resolve().parent
