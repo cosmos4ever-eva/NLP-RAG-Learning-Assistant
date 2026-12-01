@@ -65,6 +65,54 @@ def is_missing_course_material_error(exc: Exception) -> bool:
     )
 
 
+def build_guided_learning_goal(
+    learning_state: str,
+    available_time: str,
+    selected_concept: str,
+) -> tuple[str, int]:
+    """Translate learner-friendly onboarding choices into an internal Agent goal."""
+    time_config = {
+        "10分钟快速开始": {"max_steps": 3, "questions": 1},
+        "20分钟标准学习": {"max_steps": 4, "questions": 2},
+        "40分钟深入学习": {"max_steps": 6, "questions": 3},
+    }
+    config = time_config.get(available_time, time_config["20分钟标准学习"])
+    if selected_concept == "让系统根据学习记录推荐":
+        topic_instruction = (
+            "先查看学习记录、错题和知识覆盖情况，选择当前最值得学习的知识点；"
+            "若没有历史记录，则选择具有清晰先修关系、适合作为课程起点的基础概念。"
+        )
+    else:
+        topic_instruction = f"本次围绕「{selected_concept}」展开。"
+
+    state_plans = {
+        "刚开始接触这门课": (
+            "先确认必要的先修知识和合适起点，再用课程证据做通俗解释，"
+            f"最后安排{config['questions']}道用于检查理解的练习。"
+        ),
+        "学过一些，但概念比较混乱": (
+            "识别与目标最容易混淆或关系最紧密的概念，先解释核心关系，"
+            f"再进行概念辨析并安排{config['questions']}道辨析练习。"
+        ),
+        "大致理解，想通过练习检查": (
+            f"直接围绕目标生成{config['questions']}道难度适中的练习，"
+            "覆盖理解和应用；不要在学习首页提前展示参考答案。"
+        ),
+        "临近复习，希望查漏补缺": (
+            "先根据学习记录和错题识别薄弱点，再补充必要解释，"
+            f"安排{config['questions']}道针对性练习，并给出下一步复习行动。"
+        ),
+    }
+    plan = state_plans.get(learning_state, state_plans["刚开始接触这门课"])
+    goal = (
+        f"请为学习者设计一次{available_time}的个性化学习任务。"
+        f"学习者当前状态：{learning_state}。{topic_instruction}{plan}"
+        "请自主选择必要的学习工具，不要要求学习者指定模块；"
+        "任务结果应便于继续进入问答、答题或学习路径页面。"
+    )
+    return goal, int(config["max_steps"])
+
+
 def patch_json(path: str, payload: dict):
     response = get_local_api_client().patch(
         f"{API_BASE}{path}", json=payload, headers=demo_headers(), timeout=60
@@ -1700,19 +1748,91 @@ def render_app():
     if active_tab == "AI学习助手":
         st.subheader("AI学习助手")
         st.caption(
-            "输入一个学习目标，系统会组合课程问答、概念对比、学习路径、自动出题、"
-            "学习诊断和Todo等能力，为你生成学习结果与下一步建议。"
+            "不确定从哪里开始也没关系。告诉我你目前的状态和可用时间，"
+            "系统会结合学习记录自动安排解释、辨析、练习或学习路径。"
         )
-        st.session_state.setdefault(
-            "agent_goal_input",
-            "先解释Word2Vec和CBOW的关系，再为我生成两道练习题。",
+        entry_mode = st.radio(
+            "开始方式",
+            ["帮我决定怎么学", "我有明确目标"],
+            key="agent_entry_mode",
+            horizontal=True,
         )
-        agent_goal = st.text_area(
-            "学习目标",
-            key="agent_goal_input",
-            height=110,
-        )
-        max_steps = 4
+        if entry_mode == "帮我决定怎么学":
+            st.markdown("#### 先了解一下你现在的情况")
+            guide_cols = st.columns(2)
+            with guide_cols[0]:
+                learning_state = st.selectbox(
+                    "目前更接近哪种状态？",
+                    [
+                        "刚开始接触这门课",
+                        "学过一些，但概念比较混乱",
+                        "大致理解，想通过练习检查",
+                        "临近复习，希望查漏补缺",
+                    ],
+                    key="guided_learning_state",
+                )
+            with guide_cols[1]:
+                available_time = st.selectbox(
+                    "这次准备学习多久？",
+                    ["10分钟快速开始", "20分钟标准学习", "40分钟深入学习"],
+                    index=1,
+                    key="guided_available_time",
+                )
+
+            if "agent_guided_recommendations" not in st.session_state:
+                try:
+                    st.session_state["agent_guided_recommendations"] = get_json(
+                        "/api/analytics/recommendations?limit=5"
+                    )
+                except Exception:
+                    st.session_state["agent_guided_recommendations"] = {"concepts": []}
+            guided_recommendations = st.session_state.get(
+                "agent_guided_recommendations", {}
+            ).get("concepts", [])
+            concept_options = ["让系统根据学习记录推荐"] + [
+                item.get("concept", "")
+                for item in guided_recommendations
+                if item.get("concept", "")
+            ]
+            selected_concept = st.selectbox(
+                "有没有特别想学的知识点？",
+                list(dict.fromkeys(concept_options)),
+                key="guided_selected_concept",
+                help="不知道可以保留第一项，系统会结合学习记录和知识覆盖度选择。",
+            )
+            if selected_concept == "让系统根据学习记录推荐":
+                st.caption("你不需要选择具体模块，系统会根据历史记录或课程起点自动决定。")
+            else:
+                recommendation = next(
+                    (
+                        item for item in guided_recommendations
+                        if item.get("concept") == selected_concept
+                    ),
+                    {},
+                )
+                reason = recommendation.get("reason", "")
+                if reason:
+                    st.caption(f"推荐依据：{reason}")
+
+            agent_goal, max_steps = build_guided_learning_goal(
+                learning_state,
+                available_time,
+                selected_concept,
+            )
+            run_button_label = "为我安排这次学习"
+        else:
+            st.session_state.setdefault(
+                "agent_goal_input",
+                "先解释Word2Vec和CBOW的关系，再为我生成两道练习题。",
+            )
+            agent_goal = st.text_area(
+                "学习目标",
+                key="agent_goal_input",
+                height=110,
+                placeholder="例如：我总是分不清CBOW和Skip-gram，希望先理解再做两道题。",
+            )
+            max_steps = 4
+            run_button_label = "按我的目标执行"
         max_reflections = 1
 
         agent_result = st.session_state.get("learning_agent_result")
@@ -1751,7 +1871,7 @@ def render_app():
                     st.markdown(f"- {action}")
 
         st.caption("提交后通常需要20–60秒；运行状态会显示在按钮下方，完成结果会移到按钮上方。")
-        if st.button("运行学习Agent", type="primary", key="run_learning_agent"):
+        if st.button(run_button_label, type="primary", key="run_learning_agent"):
             payload = {
                 "goal": agent_goal,
                 "max_steps": max_steps,

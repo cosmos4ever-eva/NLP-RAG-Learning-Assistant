@@ -41,7 +41,25 @@ class StreamlitRerunTest(unittest.TestCase):
             any("提交后通常需要20–60秒" in caption.value for caption in app.caption),
             "Learning Agent panel did not explain the expected wait",
         )
-        self.assertIn("运行学习Agent", [button.label for button in app.button])
+        self.assertIn("为我安排这次学习", [button.label for button in app.button])
+
+    def test_learning_agent_defaults_to_guided_onboarding_not_goal_prompt(self):
+        app = AppTest.from_file(ROOT / "streamlit_app.py", default_timeout=30)
+
+        app.run()
+
+        self.assertEqual([], list(app.exception))
+        self.assertIn("帮我决定怎么学", [radio.value for radio in app.radio])
+        self.assertIn("为我安排这次学习", [button.label for button in app.button])
+        self.assertNotIn("学习目标", [area.label for area in app.text_area])
+
+        next(
+            radio for radio in app.radio
+            if "我有明确目标" in radio.options
+        ).set_value("我有明确目标").run()
+
+        self.assertIn("学习目标", [area.label for area in app.text_area])
+        self.assertIn("按我的目标执行", [button.label for button in app.button])
 
     def test_learning_agent_hides_internal_review_and_trace_from_students(self):
         app = AppTest.from_file(ROOT / "streamlit_app.py", default_timeout=30)

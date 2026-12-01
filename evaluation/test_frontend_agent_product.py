@@ -1,7 +1,11 @@
 import unittest
 from unittest.mock import patch
 
-from frontend.app import ensure_course_index_ready, is_missing_course_material_error
+from frontend.app import (
+    build_guided_learning_goal,
+    ensure_course_index_ready,
+    is_missing_course_material_error,
+)
 
 
 class CourseIndexReadinessTest(unittest.TestCase):
@@ -34,6 +38,31 @@ class CourseIndexReadinessTest(unittest.TestCase):
         error.response = Response()
 
         self.assertTrue(is_missing_course_material_error(error))
+
+
+class GuidedLearningGoalTest(unittest.TestCase):
+    def test_beginner_without_topic_uses_history_or_course_entry_point(self):
+        goal, max_steps = build_guided_learning_goal(
+            learning_state="刚开始接触这门课",
+            available_time="20分钟标准学习",
+            selected_concept="让系统根据学习记录推荐",
+        )
+
+        self.assertIn("学习记录", goal)
+        self.assertIn("课程起点", goal)
+        self.assertIn("先修", goal)
+        self.assertEqual(4, max_steps)
+
+    def test_practice_plan_uses_selected_concept_and_time_budget(self):
+        goal, max_steps = build_guided_learning_goal(
+            learning_state="大致理解，想通过练习检查",
+            available_time="10分钟快速开始",
+            selected_concept="CBOW",
+        )
+
+        self.assertIn("CBOW", goal)
+        self.assertIn("1道", goal)
+        self.assertEqual(3, max_steps)
 
 
 if __name__ == "__main__":
