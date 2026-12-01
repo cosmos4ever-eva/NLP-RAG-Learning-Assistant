@@ -1,6 +1,7 @@
 import sys
 import unittest
 from pathlib import Path
+from types import SimpleNamespace
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -12,6 +13,7 @@ from deployment_runtime import (
     build_local_api_session,
     get_local_api_client,
     install_local_api_client,
+    resolve_frontend_renderer,
 )
 
 
@@ -77,6 +79,21 @@ class DeploymentRuntimeTest(unittest.TestCase):
             self.assertIs(client, get_local_api_client())
         finally:
             install_local_api_client(None)
+
+    def test_stale_frontend_module_is_reloaded_after_cloud_hot_update(self):
+        rendered = []
+        stale_module = SimpleNamespace()
+        fresh_module = SimpleNamespace(render_app=lambda: rendered.append("rendered"))
+        reloaded = []
+
+        renderer = resolve_frontend_renderer(
+            stale_module,
+            reload_module=lambda module: reloaded.append(module) or fresh_module,
+        )
+        renderer()
+
+        self.assertEqual([stale_module], reloaded)
+        self.assertEqual(["rendered"], rendered)
 
 
 if __name__ == "__main__":

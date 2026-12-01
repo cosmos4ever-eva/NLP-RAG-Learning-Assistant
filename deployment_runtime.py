@@ -1,6 +1,7 @@
 """Pure deployment helpers shared by Streamlit entrypoint and tests."""
 from __future__ import annotations
 
+import importlib
 import os
 import sys
 from collections.abc import Callable, Mapping
@@ -44,6 +45,20 @@ def install_local_api_client(client: Any | None) -> None:
 def get_local_api_client() -> Any:
     """Return the injected in-process client or a proxy-free HTTP session."""
     return _LOCAL_API_CLIENT or build_local_api_session()
+
+
+def resolve_frontend_renderer(
+    module: Any,
+    reload_module: Callable[[Any], Any] = importlib.reload,
+) -> Callable[[], None]:
+    """Return the renderer, refreshing a module cached before a cloud hot update."""
+    renderer = getattr(module, "render_app", None)
+    if not callable(renderer):
+        module = reload_module(module)
+        renderer = getattr(module, "render_app", None)
+    if not callable(renderer):
+        raise ImportError("frontend.app does not expose a callable render_app")
+    return renderer
 
 
 def build_backend_environment(

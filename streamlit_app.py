@@ -14,7 +14,11 @@ from pathlib import Path
 from fastapi.testclient import TestClient
 import streamlit as st
 
-from deployment_runtime import build_backend_environment, install_local_api_client
+from deployment_runtime import (
+    build_backend_environment,
+    install_local_api_client,
+    resolve_frontend_renderer,
+)
 
 
 ROOT = Path(__file__).resolve().parent
@@ -67,8 +71,8 @@ def start_backend() -> TestClient:
 start_backend()
 os.environ["API_BASE"] = API_URL
 
-# Import the reusable renderer, then invoke it on every Streamlit rerun.
-from frontend.app import render_app  # noqa: E402
+# Import the frontend module, refreshing an older copy left by a cloud hot update.
+from frontend import app as frontend_app  # noqa: E402
 
 
-render_app()
+resolve_frontend_renderer(frontend_app)()
