@@ -77,7 +77,8 @@ def build_guided_learning_goal(
         "40分钟深入学习": {"max_steps": 6, "questions": 3},
     }
     config = time_config.get(available_time, time_config["20分钟标准学习"])
-    if selected_concept == "让系统根据学习记录推荐":
+    selected_concept = selected_concept.strip()
+    if not selected_concept or selected_concept == "让系统根据学习记录推荐":
         topic_instruction = (
             "先查看学习记录、错题和知识覆盖情况，选择当前最值得学习的知识点；"
             "若没有历史记录，则选择具有清晰先修关系、适合作为课程起点的基础概念。"
@@ -180,6 +181,10 @@ def set_learning_path_target(concept: str):
     st.session_state["learning_path_message"] = f"已选择「{concept}」，学习路径目标知识点已更新。"
     st.session_state["primary_navigation"] = "专项工具"
     st.session_state["active_tool"] = "学习路径"
+
+
+def set_guided_concept(concept: str):
+    st.session_state["guided_concept_input"] = concept
 
 
 def open_agent_tool(tool_name: str, arguments: dict, observation: dict):
@@ -1789,19 +1794,39 @@ def render_app():
             guided_recommendations = st.session_state.get(
                 "agent_guided_recommendations", {}
             ).get("concepts", [])
-            concept_options = ["让系统根据学习记录推荐"] + [
-                item.get("concept", "")
-                for item in guided_recommendations
-                if item.get("concept", "")
-            ]
-            selected_concept = st.selectbox(
-                "有没有特别想学的知识点？",
-                list(dict.fromkeys(concept_options)),
-                key="guided_selected_concept",
-                help="不知道可以保留第一项，系统会结合学习记录和知识覆盖度选择。",
+            selected_concept = st.text_input(
+                "这次想学什么？（可不填）",
+                key="guided_concept_input",
+                placeholder="例如：Word2Vec、词形还原；不知道可以留空",
+                help="留空时，系统会结合学习记录、错题和知识覆盖度自动选择。",
             )
-            if selected_concept == "让系统根据学习记录推荐":
-                st.caption("你不需要选择具体模块，系统会根据历史记录或课程起点自动决定。")
+            if guided_recommendations:
+                st.markdown("**根据你的学习记录推荐**")
+                unique_recommendations = []
+                seen_recommendations = set()
+                for item in guided_recommendations:
+                    concept = item.get("concept", "")
+                    if concept and concept not in seen_recommendations:
+                        seen_recommendations.add(concept)
+                        unique_recommendations.append(item)
+                for row_start in range(0, len(unique_recommendations), 4):
+                    cols = st.columns(4, gap="small")
+                    for col_offset, item in enumerate(
+                        unique_recommendations[row_start:row_start + 4]
+                    ):
+                        concept = item.get("concept", "")
+                        with cols[col_offset]:
+                            st.button(
+                                concept,
+                                key=f"guided_concept_{row_start}_{col_offset}_{concept}",
+                                use_container_width=True,
+                                on_click=set_guided_concept,
+                                args=(concept,),
+                                help=item.get("reason", "选择这个知识点"),
+                            )
+
+            if not selected_concept.strip():
+                st.caption("不知道学什么可以留空，系统会根据学习记录或课程起点自动安排。")
             else:
                 recommendation = next(
                     (

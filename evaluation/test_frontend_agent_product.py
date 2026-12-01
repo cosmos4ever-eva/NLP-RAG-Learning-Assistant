@@ -45,7 +45,7 @@ class GuidedLearningGoalTest(unittest.TestCase):
         goal, max_steps = build_guided_learning_goal(
             learning_state="刚开始接触这门课",
             available_time="20分钟标准学习",
-            selected_concept="让系统根据学习记录推荐",
+            selected_concept="",
         )
 
         self.assertIn("学习记录", goal)

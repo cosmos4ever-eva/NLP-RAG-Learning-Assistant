@@ -52,6 +52,26 @@ class StreamlitRerunTest(unittest.TestCase):
         self.assertIn("帮我决定怎么学", [radio.value for radio in app.radio])
         self.assertIn("为我安排这次学习", [button.label for button in app.button])
         self.assertNotIn("学习目标", [area.label for area in app.text_area])
+        self.assertIn(
+            "这次想学什么？（可不填）",
+            [field.label for field in app.text_input],
+        )
+        self.assertNotIn(
+            "有没有特别想学的知识点？",
+            [field.label for field in app.selectbox],
+        )
+
+        recommendation = next(
+            button for button in app.button
+            if (button.key or "").startswith("guided_concept_")
+        )
+        recommended_concept = recommendation.label
+        recommendation.click().run()
+        guided_input = next(
+            field for field in app.text_input
+            if field.key == "guided_concept_input"
+        )
+        self.assertEqual(recommended_concept, guided_input.value)
 
         next(
             radio for radio in app.radio
