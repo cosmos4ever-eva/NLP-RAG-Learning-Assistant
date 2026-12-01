@@ -183,6 +183,27 @@ class ReflectiveLearningAgentTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(1, result.attempt_count)
         self.assertEqual(1, len(executor.requests))
 
+    async def test_missing_course_index_is_not_retried_whole_round(self):
+        response = completed_response("课程检索暂不可用。")
+        response.tool_calls = [ToolCallRecord(
+            step=1,
+            tool="course_qa",
+            status="error",
+            error="400: 索引未构建，请先调用 POST /api/search/build_index",
+        )]
+        executor = ScriptedExecutor([response])
+        reviewer = ModelReflectionAgent(model_call=lambda _prompt: "unused")
+        agent = ReflectiveLearningAgent(executor=executor, reviewer=reviewer)
+
+        result = await agent.run(AgentRequest(
+            goal="解释Word2Vec和CBOW的关系",
+            max_reflections=1,
+        ))
+
+        self.assertEqual("needs_revision", result.status)
+        self.assertEqual(1, result.attempt_count)
+        self.assertEqual(1, len(executor.requests))
+
 
 class ModelReflectionAgentTest(unittest.TestCase):
     def test_returns_structured_review_from_model_output(self):

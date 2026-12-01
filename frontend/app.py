@@ -46,6 +46,24 @@ def get_json(path: str):
     return response.json()
 
 
+def ensure_course_index_ready() -> dict:
+    """Reuse the current course index or build it from already parsed chunks."""
+    status = get_json("/api/search/index")
+    if status.get("built"):
+        return status
+    return post_json("/api/search/build_index", {})
+
+
+def is_missing_course_material_error(exc: Exception) -> bool:
+    response = getattr(exc, "response", None)
+    response_text = getattr(response, "text", "") if response is not None else ""
+    error_text = f"{exc} {response_text}"
+    return any(
+        marker in error_text
+        for marker in ("请先解析课件", "没有可用的 chunk", "索引未构建")
+    )
+
+
 def patch_json(path: str, payload: dict):
     response = get_local_api_client().patch(
         f"{API_BASE}{path}", json=payload, headers=demo_headers(), timeout=60
@@ -1410,9 +1428,11 @@ def render_app():
         if st.button("上传并解析课程资料", disabled=uploaded_course_file is None):
             try:
                 parse_result = upload_course_file(uploaded_course_file)
+                index_result = post_json("/api/search/build_index", {})
                 st.success(
                     f"解析完成：{parse_result.get('filename', uploaded_course_file.name)}，"
-                    f"共生成 {parse_result.get('chunk_count', 0)} 个文本片段。"
+                    f"共生成 {parse_result.get('chunk_count', 0)} 个文本片段；"
+                    f"检索索引已更新（{index_result.get('chunk_count', 0)} 个片段）。"
                 )
             except Exception as exc:
                 show_error(exc)
@@ -1541,8 +1561,8 @@ def render_app():
     if active_tab == "学习Agent":
         st.subheader("NLP课程学习Agent")
         st.caption(
-            "输入一个学习目标，Planner会在课程问答、概念对比、学习路径、自动出题、"
-            "学习诊断和Todo工具之间动态规划；评测Agent会独立检查结果并在必要时触发修正。"
+            "输入一个学习目标，系统会组合课程问答、概念对比、学习路径、自动出题、"
+            "学习诊断和Todo等能力，为你生成学习结果与下一步建议。"
         )
         st.session_state.setdefault(
             "agent_goal_input",
@@ -1553,92 +1573,39 @@ def render_app():
             key="agent_goal_input",
             height=110,
         )
-        limit_cols = st.columns(2)
-        with limit_cols[0]:
-            max_steps = st.slider("单轮最大执行步数", min_value=1, max_value=8, value=4)
-        with limit_cols[1]:
-            max_reflections = st.slider("最多反思重试次数", min_value=0, max_value=2, value=1)
+        max_steps = 4
+        max_reflections = 1
 
         agent_result = st.session_state.get("learning_agent_result")
         if agent_result:
             status = agent_result.get("status", "failed")
             status_text = {
-                "completed": "已完成并通过评测",
-                "max_steps": "达到最大步数",
-                "failed": "执行失败",
-                "needs_revision": "达到重试上限，仍需修改",
-                "review_failed": "执行完成，但独立评测暂不可用",
+                "completed": "学习任务已完成",
+                "max_steps": "本次任务未能完整完成",
+                "failed": "本次任务执行失败",
+                "needs_revision": "部分学习步骤未完成",
+                "review_failed": "学习结果已生成",
             }.get(status, status)
-            st.markdown("### Agent结果")
+            st.markdown("### 学习结果")
             if status == "completed":
                 st.success(status_text)
             else:
                 st.warning(status_text)
             st.write(agent_result.get("final_answer", ""))
 
-            review = agent_result.get("review")
-            if review:
-                st.markdown("### 评测/反思Agent")
-                score_cols = st.columns(4)
-                score_cols[0].metric("执行轮次", agent_result.get("attempt_count", 1))
-                score_cols[1].metric("目标完成度", f"{review.get('goal_completion', 0):.0%}")
-                score_cols[2].metric("课程依据", f"{review.get('grounding', 0):.0%}")
-                score_cols[3].metric("工具可靠性", f"{review.get('tool_reliability', 0):.0%}")
-
-                verdict_text = "通过" if review.get("verdict") == "pass" else "需要修改"
-                st.write(f"**评测结论：{verdict_text}**")
-                for issue in review.get("issues", []):
-                    st.warning(issue)
-                if review.get("feedback"):
-                    st.info(f"反思建议：{review.get('feedback')}")
-
-                review_history = agent_result.get("review_history", [])
-                if len(review_history) > 1:
-                    with st.expander("查看各轮评测记录"):
-                        st.dataframe(
-                            pd.DataFrame([
-                                {
-                                    "轮次": item.get("attempt", index),
-                                    "结论": "通过" if item.get("verdict") == "pass" else "修改",
-                                    "目标完成度": item.get("goal_completion", 0),
-                                    "课程依据": item.get("grounding", 0),
-                                    "工具可靠性": item.get("tool_reliability", 0),
-                                    "修改建议": item.get("feedback", ""),
-                                }
-                                for index, item in enumerate(review_history, start=1)
-                            ]),
-                            use_container_width=True,
-                            hide_index=True,
-                        )
+            tool_errors = " ".join(
+                item.get("error", "")
+                for item in agent_result.get("tool_calls", [])
+                if item.get("status") == "error"
+            )
+            if "索引未构建" in tool_errors or "请先解析课件" in tool_errors:
+                st.info("课程资料尚未准备好。请先在左侧上传课程PDF，系统会自动建立检索索引。")
 
             next_actions = agent_result.get("next_actions", [])
             if next_actions:
                 st.markdown("**下一步行动**")
                 for action in next_actions:
                     st.markdown(f"- {action}")
-
-            tool_calls = agent_result.get("tool_calls", [])
-            st.markdown("### Tool Calling轨迹")
-            if tool_calls:
-                rows = [
-                    {
-                        "轮次": item.get("attempt", 1),
-                        "步骤": item.get("step"),
-                        "工具": item.get("tool", ""),
-                        "状态": item.get("status", ""),
-                        "错误": item.get("error", ""),
-                    }
-                    for item in tool_calls
-                ]
-                st.dataframe(pd.DataFrame(rows), use_container_width=True, hide_index=True)
-                with st.expander("查看工具参数与Observation"):
-                    st.json(tool_calls)
-            else:
-                st.info("本次目标由Planner直接完成，没有调用外部工具。")
-
-            trace = agent_result.get("trace", [])
-            with st.expander("查看Planner–Executor完整Trace"):
-                st.dataframe(pd.DataFrame(trace), use_container_width=True, hide_index=True)
 
         st.caption("提交后通常需要20–60秒；运行状态会显示在按钮下方，完成结果会移到按钮上方。")
         if st.button("运行学习Agent", type="primary", key="run_learning_agent"):
@@ -1650,11 +1617,13 @@ def render_app():
             if st.session_state.get("learning_agent_session_id"):
                 payload["session_id"] = st.session_state["learning_agent_session_id"]
             run_status = st.status(
-                "已收到学习目标，Planner正在规划并调用工具...",
+                "已收到学习目标，正在准备课程资料...",
                 expanded=True,
             )
-            run_status.write("正在执行课程检索、工具调用和结果评测，请勿重复点击。")
             try:
+                ensure_course_index_ready()
+                run_status.update(label="课程资料已就绪，正在生成学习结果...", state="running")
+                run_status.write("正在执行课程检索与学习任务，请勿重复点击。")
                 st.session_state["learning_agent_result"] = post_json(
                     "/api/agent/run",
                     payload,
@@ -1666,8 +1635,12 @@ def render_app():
                 st.toast("学习Agent执行完成，结果已显示在运行按钮上方。")
                 st.rerun()
             except Exception as exc:
-                run_status.update(label="学习Agent执行失败", state="error")
-                show_error(exc)
+                if is_missing_course_material_error(exc):
+                    run_status.update(label="需要先上传课程资料", state="error")
+                    st.warning("请先在左侧上传课程PDF。上传完成后系统会自动建立索引，再运行学习Agent。")
+                else:
+                    run_status.update(label="学习Agent执行失败", state="error")
+                    show_error(exc)
 
 
     if active_tab == "智能问答":

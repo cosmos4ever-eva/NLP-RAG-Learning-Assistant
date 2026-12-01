@@ -220,6 +220,8 @@ class ReflectiveLearningAgent:
             status = state["result"].status
         elif review.verdict == "pass":
             status = state["result"].status
+        elif self._has_non_retryable_precondition_error(state["result"]):
+            status = "needs_revision"
         elif state["attempt"] > request.max_reflections:
             status = "needs_revision"
         else:
@@ -235,6 +237,14 @@ class ReflectiveLearningAgent:
             "trace": combined_trace,
         })
         return update
+
+    @staticmethod
+    def _has_non_retryable_precondition_error(result: AgentResponse) -> bool:
+        markers = ("索引未构建", "请先解析课件", "没有可用的 chunk")
+        return any(
+            item.status == "error" and any(marker in item.error for marker in markers)
+            for item in result.tool_calls
+        )
 
     @staticmethod
     def _route_after_review(state: ReflectionState) -> str:
