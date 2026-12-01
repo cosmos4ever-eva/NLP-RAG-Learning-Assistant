@@ -34,9 +34,9 @@ class StreamlitRerunTest(unittest.TestCase):
         app = AppTest.from_file(ROOT / "streamlit_app.py", default_timeout=30)
 
         app.run()
-        app.radio[0].set_value("学习Agent").run()
 
         self.assertEqual([], list(app.exception))
+        self.assertIn("AI学习助手", [radio.value for radio in app.radio])
         self.assertTrue(
             any("提交后通常需要20–60秒" in caption.value for caption in app.caption),
             "Learning Agent panel did not explain the expected wait",
@@ -68,7 +68,7 @@ class StreamlitRerunTest(unittest.TestCase):
             }],
             "trace": [{"step": 1, "phase": "tool", "detail": "failed"}],
         }
-        app.radio[0].set_value("学习Agent").run()
+        app.run()
 
         visible_text = "\n".join(
             [item.value for item in app.markdown]
@@ -81,6 +81,65 @@ class StreamlitRerunTest(unittest.TestCase):
         self.assertNotIn("Tool Calling轨迹", visible_text)
         self.assertNotIn("Planner–Executor完整Trace", visible_text)
         self.assertEqual([], list(app.metric))
+
+    def test_compound_agent_result_hides_quiz_answers_and_links_to_specialized_tools(self):
+        app = AppTest.from_file(ROOT / "streamlit_app.py", default_timeout=30)
+
+        app.run()
+        app.session_state["learning_agent_result"] = {
+            "status": "completed",
+            "final_answer": "题目已经生成，参考答案是 HIDDEN_ANSWER。",
+            "next_actions": [],
+            "tool_calls": [
+                {
+                    "attempt": 1,
+                    "step": 1,
+                    "tool": "course_qa",
+                    "arguments": {"question": "Word2Vec和CBOW是什么关系？"},
+                    "status": "success",
+                    "observation": {"answer": "CBOW是Word2Vec的一种训练架构。", "sources": ["L4-2"]},
+                },
+                {
+                    "attempt": 1,
+                    "step": 2,
+                    "tool": "generate_quiz",
+                    "arguments": {"concept": "CBOW", "num_questions": 1},
+                    "status": "success",
+                    "observation": {
+                        "concept": "CBOW",
+                        "questions": [{
+                            "id": 1,
+                            "type": "short_answer",
+                            "question": "CBOW根据什么预测目标词？",
+                            "answer": "HIDDEN_ANSWER",
+                            "explanation": "HIDDEN_EXPLANATION",
+                            "source_chunk_ids": ["L4-2"],
+                        }],
+                    },
+                },
+            ],
+            "trace": [],
+        }
+        app.run()
+
+        visible_text = "\n".join(
+            [item.value for item in app.markdown]
+            + [item.value for item in app.info]
+            + [item.value for item in app.success]
+            + [item.value for item in app.caption]
+        )
+        button_labels = [button.label for button in app.button]
+        self.assertNotIn("HIDDEN_ANSWER", visible_text)
+        self.assertNotIn("HIDDEN_EXPLANATION", visible_text)
+        self.assertIn("参考答案会在提交作答后显示", visible_text)
+        self.assertIn("继续追问", button_labels)
+        self.assertIn("开始答题", button_labels)
+
+        next(button for button in app.button if button.label == "开始答题").click().run()
+
+        self.assertEqual("专项工具", app.session_state["primary_navigation"])
+        self.assertEqual("自动出题与答题", app.session_state["active_tool"])
+        self.assertEqual("HIDDEN_ANSWER", app.session_state["latest_quiz"]["questions"][0]["answer"])
 
 
 if __name__ == "__main__":

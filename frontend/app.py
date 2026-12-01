@@ -1,5 +1,6 @@
 from collections import defaultdict
 from html import escape
+import json
 import math
 import os
 import re
@@ -107,25 +108,64 @@ def show_error(exc: Exception):
 def set_followup_question(concept: str):
     st.session_state["qa_question_input"] = f"请解释一下「{concept}」这个知识点。"
     st.session_state["selected_concept_card"] = concept
-    st.session_state["active_tab"] = "智能问答"
+    st.session_state["primary_navigation"] = "专项工具"
+    st.session_state["active_tool"] = "智能问答"
     st.session_state["followup_message"] = f"已选择「{concept}」，智能问答输入框已更新。"
 
 
 def set_compare_pair(concept_a: str, concept_b: str):
     st.session_state["compare_concept_a"] = concept_a
     st.session_state["compare_concept_b"] = concept_b
-    st.session_state["active_tab"] = "概念对比"
+    st.session_state["primary_navigation"] = "专项工具"
+    st.session_state["active_tool"] = "概念对比"
 
 
 def set_quiz_concept(concept: str):
     st.session_state["quiz_concept_input"] = concept
-    st.session_state["active_tab"] = "自动出题与答题"
+    st.session_state["primary_navigation"] = "专项工具"
+    st.session_state["active_tool"] = "自动出题与答题"
     st.session_state["quiz_concept_message"] = f"已选择「{concept}」，自动出题知识点已更新。"
 
 
 def set_learning_path_target(concept: str):
     st.session_state["learning_path_target_input"] = concept
     st.session_state["learning_path_message"] = f"已选择「{concept}」，学习路径目标知识点已更新。"
+    st.session_state["primary_navigation"] = "专项工具"
+    st.session_state["active_tool"] = "学习路径"
+
+
+def open_agent_tool(tool_name: str, arguments: dict, observation: dict):
+    """Continue an Agent step in the matching interactive specialist page."""
+    st.session_state["primary_navigation"] = "专项工具"
+    destination = {
+        "course_qa": "智能问答",
+        "concept_compare": "概念对比",
+        "generate_quiz": "自动出题与答题",
+        "learning_path": "学习路径",
+        "learning_report": "学习诊断报告",
+    }.get(tool_name, "智能问答")
+    st.session_state["active_tool"] = destination
+
+    if tool_name == "course_qa":
+        st.session_state["qa_question_input"] = arguments.get("question", "")
+        st.session_state["followup_message"] = "已带入复合任务中的问题，可以继续追问。"
+    elif tool_name == "concept_compare":
+        st.session_state["compare_concept_a"] = arguments.get("concept_a", "")
+        st.session_state["compare_concept_b"] = arguments.get("concept_b", "")
+    elif tool_name == "generate_quiz":
+        clear_quiz_runtime_state()
+        st.session_state["quiz_concept_input"] = observation.get(
+            "concept", arguments.get("concept", "")
+        )
+        st.session_state["latest_quiz"] = observation
+        st.session_state["quiz_concept_message"] = "已载入复合任务生成的练习，请直接作答。"
+    elif tool_name == "learning_path":
+        target = observation.get("target", arguments.get("target_entity", ""))
+        st.session_state["learning_path_target_input"] = target
+        st.session_state["learning_path_result"] = observation
+        st.session_state["learning_path_result_target"] = target
+    elif tool_name == "learning_report":
+        st.session_state["learning_report_data"] = observation
 
 
 def unique_items(items: list[str]) -> list[str]:
@@ -268,6 +308,91 @@ def normalize_answer_for_display(answer: str) -> str:
         r"(?m)^###\s*(结论|关键辨析|易错点)\s*[：:]\s*(\S.*)$"
     )
     return pattern.sub(lambda match: f"### {match.group(1)}\n{match.group(2)}", answer or "").strip()
+
+
+def successful_agent_tool_calls(tool_calls: list[dict]) -> list[dict]:
+    """Keep one successful result per tool+arguments across reflection attempts."""
+    selected = []
+    seen = set()
+    for item in reversed(tool_calls):
+        if item.get("status") != "success":
+            continue
+        signature = (
+            item.get("tool", ""),
+            json.dumps(item.get("arguments", {}), ensure_ascii=False, sort_keys=True),
+        )
+        if signature in seen:
+            continue
+        seen.add(signature)
+        selected.append(item)
+    return list(reversed(selected))
+
+
+def render_agent_step_cards(tool_calls: list[dict]):
+    calls = successful_agent_tool_calls(tool_calls)
+    if not calls:
+        return False
+
+    st.markdown("### 已完成的学习步骤")
+    st.caption(f"系统组合了 {len(calls)} 个学习步骤；需要继续操作时，可进入对应专项工具。")
+    button_labels = {
+        "course_qa": "继续追问",
+        "concept_compare": "打开概念对比",
+        "generate_quiz": "开始答题",
+        "learning_path": "查看完整路径",
+        "learning_report": "查看学习诊断",
+    }
+    titles = {
+        "course_qa": "课程解释",
+        "concept_compare": "概念辨析",
+        "generate_quiz": "针对性练习",
+        "learning_path": "学习路径",
+        "learning_report": "学习诊断",
+        "create_todo": "学习待办",
+    }
+
+    for index, item in enumerate(calls):
+        tool_name = item.get("tool", "")
+        arguments = item.get("arguments", {}) or {}
+        observation = item.get("observation", {}) or {}
+        if not isinstance(observation, dict):
+            observation = {}
+        with st.container(border=True):
+            st.markdown(f"#### {titles.get(tool_name, '学习步骤')}")
+            if tool_name == "course_qa":
+                question = arguments.get("question", "")
+                if question:
+                    st.caption(question)
+                answer = observation.get("answer", "")
+                if answer:
+                    st.markdown(normalize_answer_for_display(answer))
+            elif tool_name == "concept_compare":
+                concept_a = arguments.get("concept_a", "")
+                concept_b = arguments.get("concept_b", "")
+                st.write(f"已完成「{concept_a}」与「{concept_b}」的辨析准备。")
+            elif tool_name == "generate_quiz":
+                questions = observation.get("questions", [])
+                concept = observation.get("concept", arguments.get("concept", "该知识点"))
+                st.write(f"已围绕「{concept}」生成 {len(questions)} 道练习题。")
+                st.info("参考答案会在提交作答后显示，不会在任务首页提前公开。")
+            elif tool_name == "learning_path":
+                path = observation.get("path", [])
+                if path:
+                    st.write("学习顺序：" + " → ".join(path))
+            elif tool_name == "learning_report":
+                st.write("已结合学习记录生成诊断，可进入专项页面查看并添加学习计划。")
+            elif tool_name == "create_todo":
+                st.write(f"已加入待办：{arguments.get('content', '')}")
+
+            button_label = button_labels.get(tool_name)
+            if button_label:
+                st.button(
+                    button_label,
+                    key=f"agent_step_{index}_{tool_name}",
+                    on_click=open_agent_tool,
+                    args=(tool_name, arguments, observation),
+                )
+    return True
 
 
 def render_sources(sources: list[str]):
@@ -1538,28 +1663,42 @@ def render_app():
                 show_error(exc)
 
 
-    tab_labels = ["学习Agent", "智能问答", "自动出题与答题", "错题本", "概念对比", "学习路径", "知识覆盖度", "学习诊断报告"]
+    tool_tab_labels = ["智能问答", "自动出题与答题", "错题本", "概念对比", "学习路径", "知识覆盖度", "学习诊断报告"]
     qa_concept = st.query_params.get("qa_concept")
     if qa_concept:
         st.session_state["qa_question_input"] = f"请解释一下「{qa_concept}」这个知识点。"
         st.session_state["selected_concept_card"] = qa_concept
-        st.session_state["active_tab"] = "智能问答"
+        st.session_state["primary_navigation"] = "专项工具"
+        st.session_state["active_tool"] = "智能问答"
         st.query_params.clear()
 
-    if st.session_state.get("active_tab") not in tab_labels:
-        st.session_state["active_tab"] = "智能问答"
+    if st.session_state.get("primary_navigation") not in {"AI学习助手", "专项工具"}:
+        st.session_state["primary_navigation"] = "AI学习助手"
+    if st.session_state.get("active_tool") not in tool_tab_labels:
+        st.session_state["active_tool"] = "智能问答"
 
-    active_tab = st.radio(
-        "功能导航",
-        tab_labels,
-        key="active_tab",
+    primary_navigation = st.radio(
+        "学习方式",
+        ["AI学习助手", "专项工具"],
+        key="primary_navigation",
         horizontal=True,
         label_visibility="collapsed",
     )
+    if primary_navigation == "AI学习助手":
+        active_tab = "AI学习助手"
+    else:
+        st.caption("需要直接完成某一项任务时，可以选择对应的专项工具。")
+        active_tab = st.radio(
+            "专项工具",
+            tool_tab_labels,
+            key="active_tool",
+            horizontal=True,
+            label_visibility="collapsed",
+        )
 
 
-    if active_tab == "学习Agent":
-        st.subheader("NLP课程学习Agent")
+    if active_tab == "AI学习助手":
+        st.subheader("AI学习助手")
         st.caption(
             "输入一个学习目标，系统会组合课程问答、概念对比、学习路径、自动出题、"
             "学习诊断和Todo等能力，为你生成学习结果与下一步建议。"
@@ -1591,7 +1730,11 @@ def render_app():
                 st.success(status_text)
             else:
                 st.warning(status_text)
-            st.write(agent_result.get("final_answer", ""))
+            has_structured_steps = render_agent_step_cards(
+                agent_result.get("tool_calls", [])
+            )
+            if not has_structured_steps:
+                st.markdown(normalize_answer_for_display(agent_result.get("final_answer", "")))
 
             tool_errors = " ".join(
                 item.get("error", "")
