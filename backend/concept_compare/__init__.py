@@ -199,13 +199,17 @@ async def recommend_compare_pairs(limit: int = 8):
     return CompareRecommendResponse(pairs=pairs[:limit])
 
 
-@router.post("/concepts", response_model=CompareResponse)
-async def compare_concepts(req: CompareRequest):
-    """Compare two confusing or related NLP concepts."""
-    if record_concepts:
+async def compare_concepts_with_scope(
+    req: CompareRequest,
+    *,
+    search_scope: str = "all",
+    record_activity: bool = True,
+) -> CompareResponse:
+    """Compare concepts using an explicitly selected knowledge-library scope."""
+    if record_activity and record_concepts:
         record_concepts([req.concept_a, req.concept_b])
     query = f"{req.concept_a} 和 {req.concept_b} 的区别"
-    chunks = get_course_context(query, top_k=5)
+    chunks = get_course_context(query, top_k=5, search_scope=search_scope)
     triples = get_kg_triples(req.concept_a, depth=1) + get_kg_triples(req.concept_b, depth=1)
 
     prompt = f"""
@@ -257,3 +261,9 @@ async def compare_concepts(req: CompareRequest):
         source_chunk_ids=[result.chunk.chunk_id for result in chunks],
         related_triples=triples,
     )
+
+
+@router.post("/concepts", response_model=CompareResponse)
+async def compare_concepts(req: CompareRequest):
+    """Compare two confusing or related NLP concepts."""
+    return await compare_concepts_with_scope(req)

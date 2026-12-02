@@ -58,6 +58,53 @@ DeepSeek；否则使用`ECNUGPT_API_KEY`。也可以通过
 `AGENT_MODEL_PROVIDER=deepseek|ecnu`固定供应商，通过`DEEPSEEK_MODEL`或
 `ECNUGPT_MODEL`固定模型版本。
 
+## Model Context Protocol (MCP)
+
+项目提供独立的公共课程MCP Server，使支持MCP的Agent可以复用课程能力，而
+不需要依赖Streamlit页面。MCP层只做协议适配，底层仍调用与网页相同的
+Graph-RAG、知识图谱、学习路径和出题模块。
+
+匿名MCP接口仅开放四项公共课程工具：
+
+- `answer_course_question`：可溯源课程问答；
+- `compare_course_concepts`：课程概念辨析；
+- `generate_learning_path`：前序学习路径；
+- `generate_practice`：生成课程练习。
+
+学习诊断、个人资料和Todo写入涉及用户数据，尚未通过匿名MCP暴露。MCP还提供：
+
+- `course://catalog`：7份固定公共课件目录；
+- `course://concept/{concept_name}`：概念、图关系和课件证据；
+- `course://evidence/{chunk_id}`：带文件名和页码的原始证据片段；
+- `guided_learning`、`diagnose_and_plan`：用户主动选择的学习模板。
+
+安装依赖后，从`backend/`目录启动远程Streamable HTTP服务：
+
+```powershell
+cd backend
+python -m mcp_server
+```
+
+默认地址为`http://127.0.0.1:8001/mcp`。部署时也可以使用ASGI入口：
+
+```powershell
+uvicorn mcp_server.app:app --host 0.0.0.0 --port 8001
+```
+
+远程部署必须配置实际域名白名单，例如：
+
+```text
+MCP_ALLOWED_HOSTS=your-backend.example.com
+MCP_ALLOWED_ORIGINS=https://your-client.example.com
+```
+
+多个值使用英文逗号分隔。未配置时只接受localhost请求，避免远程部署意外关闭
+DNS rebinding防护。
+
+远程部署应将该ASGI入口作为独立后端服务；当前Streamlit Community Cloud页面
+不会自动把本机8001端口公开到互联网。加入用户认证和持久化数据库前，不应开放
+个人学习资源或写操作。
+
 ## Public Demo Guard
 
 `streamlit_app.py`部署入口默认开启服务端演示保护：每个匿名访客每天最多发起

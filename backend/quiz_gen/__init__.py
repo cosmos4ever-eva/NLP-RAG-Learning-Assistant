@@ -103,13 +103,17 @@ class QuizSubmitResponse(BaseModel):
     related_triples: list[dict]
 
 
-def _search_course_chunks(query: str, top_k: int = 5):
+def _search_course_chunks(
+    query: str,
+    top_k: int = 5,
+    search_scope: str = "all",
+):
     try:
         from graph_rag.pipeline import get_course_context
         return get_course_context(
             query,
             top_k=top_k,
-            search_scope="all",
+            search_scope=search_scope,
             include_neighbors=False,
         )
     except RuntimeError as exc:
@@ -529,11 +533,20 @@ JSON 格式如下：
 """.strip()
 
 
-@router.post("/generate", response_model=QuizResponse)
-async def generate_quiz(req: QuizRequest):
-    """Generate structured quiz questions for a concept."""
-    record_concepts([req.concept])
-    search_results = _search_course_chunks(req.concept, top_k=5)
+async def generate_quiz_with_scope(
+    req: QuizRequest,
+    *,
+    search_scope: str = "all",
+    record_activity: bool = True,
+) -> QuizResponse:
+    """Generate quiz questions using an explicitly selected library scope."""
+    if record_activity:
+        record_concepts([req.concept])
+    search_results = _search_course_chunks(
+        req.concept,
+        top_k=5,
+        search_scope=search_scope,
+    )
     triples = _get_related_triples(req.concept, depth=1)
     prompt = _build_quiz_prompt(req, search_results, triples)
     raw_answer = call_ecnu_gpt(prompt)
@@ -554,6 +567,12 @@ async def generate_quiz(req: QuizRequest):
         )
 
     return QuizResponse(concept=req.concept, questions=questions)
+
+
+@router.post("/generate", response_model=QuizResponse)
+async def generate_quiz(req: QuizRequest):
+    """Generate structured quiz questions for a concept."""
+    return await generate_quiz_with_scope(req)
 
 
 @router.post("/recommend", response_model=RecommendResponse)
