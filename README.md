@@ -71,6 +71,19 @@ Graph-RAG、知识图谱、学习路径和出题模块。
 - `generate_learning_path`：前序学习路径；
 - `generate_practice`：生成课程练习。
 
+练习工具默认 `include_answers=false`，返回题干、选项与来源，不返回参考答案或
+解析；需要教师版材料时可显式传入 `include_answers=true`。每次限1至5题。
+
+本机启动服务后，可注册到Codex客户端：
+
+```powershell
+codex mcp add nlp-course --url http://127.0.0.1:8001/mcp
+```
+
+在新聊天中请求“使用nlp-course解释Word2Vec和CBOW的关系，再生成两道练习题，
+先不展示答案”，并在客户端提示时批准工具调用。服务进程需保持运行；HTTP注册
+不会自动启动后端。非交互会话若禁止审批，工具可能被拒绝，这不代表模型调用成功。
+
 学习诊断、个人资料和Todo写入涉及用户数据，尚未通过匿名MCP暴露。MCP还提供：
 
 - `course://catalog`：7份固定公共课件目录；

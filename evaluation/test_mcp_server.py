@@ -141,6 +141,10 @@ class PublicCourseMCPServerTest(unittest.IsolatedAsyncioTestCase):
 
         self.assertFalse(compare_result.is_error)
         self.assertFalse(quiz_result.is_error)
+        question = quiz_result.structured_content["questions"][0]
+        self.assertEqual("CBOW如何训练？", question["question"])
+        self.assertNotIn("answer", question)
+        self.assertNotIn("explanation", question)
         self.assertEqual(2, len(prompts))
         self.assertTrue(all("PRIVATE-MCP-ONLY" not in prompt for prompt in prompts))
         self.assertTrue(

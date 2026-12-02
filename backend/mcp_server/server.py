@@ -179,7 +179,10 @@ def build_mcp_server() -> MCPServer:
         concept: str,
         num_questions: int = 3,
         difficulty: Literal["easy", "medium", "hard"] = "medium",
+        include_answers: bool = False,
     ) -> dict[str, Any]:
+        if not 1 <= num_questions <= 5:
+            raise ValueError("num_questions必须在1到5之间。")
         result = await generate_quiz_with_scope(
             QuizRequest(
                 concept=concept,
@@ -189,6 +192,11 @@ def build_mcp_server() -> MCPServer:
             search_scope="course",
             record_activity=False,
         )
-        return result.model_dump()
+        payload = result.model_dump()
+        if not include_answers:
+            for question in payload["questions"]:
+                question.pop("answer", None)
+                question.pop("explanation", None)
+        return payload
 
     return server
