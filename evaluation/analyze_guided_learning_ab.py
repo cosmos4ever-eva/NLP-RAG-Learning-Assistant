@@ -19,14 +19,21 @@ def main():
              if p.name != "result.json" and not p.name.endswith("_raw.json")]
     usage = {k: sum(c.get("usage", {}).get(k, 0) or 0 for c in calls)
              for k in ("prompt_tokens", "completion_tokens", "total_tokens")}
+    failures_path = args.run / "failures.json"
+    failures = json.loads(failures_path.read_text(encoding="utf-8")) if failures_path.exists() else []
+    raw_calls = [json.loads(p.read_text(encoding="utf-8")) for p in args.run.glob("*/*_raw.json")]
+    all_usage = {k: sum(c.get("usage", {}).get(k, 0) or 0 for c in raw_calls)
+                 for k in ("prompt_tokens", "completion_tokens", "total_tokens")}
     lines = ["# 分步学习模拟实验结果（2026-12-02）", "",
              "## 结论与范围", "",
              "本轮是固定材料上的模拟展示机制实验，不是真人A/B，也不是完整网页或MCP端到端测试。",
              "A一次展示讲解、题目与答案；B先练习，作答后展示相同答案与反馈。",
              "主要结果为9个情境判断命题得分，属于受限迁移代理。",
              f"已完成 {len(rows)}/72 次教学条件会话，{len(rows)//2}/36 个配对。",
+             f"失败配对：{json.dumps(failures, ensure_ascii=False)}；表格仅统计完整配对，不补值。",
              f"持久化成功调用 {len(calls)} 次；模型：{json.loads((args.run/'manifest.json').read_text(encoding='utf-8'))['model']}。",
              f"Token用量：{json.dumps(usage)}。", "",
+             f"包括无效输出在内共保存{len(raw_calls)}次响应，Token用量：{json.dumps(all_usage)}。", "",
              "## 条件汇总", "", "| 指标 | A直接展示 | B先练后反馈 |", "|---|---:|---:|"]
     for name, label in [("n","条件会话数"),("pre","前测 /9"),("baseline","无教学后测 /9"),
                         ("post","教学后测 /9"),("gain","后测减前测 /9"),("burden","模拟信息负担 /5，低为轻"),
@@ -66,7 +73,7 @@ def main():
               "6. 后续招募5–10名真实学生进行形成性可用性测试，记录脑力投入、任务完成与理解困难，"
               "小样本结果仍不宣称总体因果效果。", "",
               "## 证据与复现", "",
-              "有效运行原始记录保存在 evaluation/private_runs/guided_ab_v2_20261202。",
+              f"有效运行原始记录保存在 {args.run.as_posix()}。",
               "首轮guided_ab_20261202因打乱命题顺序导致指代不完整，已标为无效试运行；不合并计分。",
               "修订后为每个后测命题显式补充场景定义，两条件和无教学基线同样处理，完整重跑。",
               "运行清单manifest.json冻结画像/题目/答案键；脚本按提示哈希断点恢复。",
