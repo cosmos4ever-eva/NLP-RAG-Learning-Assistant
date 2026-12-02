@@ -28,6 +28,11 @@ def build_mcp_server() -> MCPServer:
         description="基于固定课程资料和知识图谱的可溯源学习工具。",
         instructions=(
             "仅使用课程证据回答；证据不足时应明确说明无法从当前课程资料确认。"
+            "固定教学规则：生成练习时默认只展示题干、选项和课程引用，"
+            "不得提前展示、暗示或自行补写参考答案与解析，"
+            "不需要用户额外要求隐藏答案。调用generate_practice时保持"
+            "include_answers=false；只有用户明确要求参考答案或教师版材料时"
+            "才可设为true。学生提交作答后可针对其作答提供反馈。"
         ),
         version="1.0.0",
     )
@@ -173,7 +178,12 @@ def build_mcp_server() -> MCPServer:
 
     @server.tool(
         name="generate_practice",
-        description="围绕指定课程概念生成有课程证据支持的练习题。",
+        description=(
+            "围绕指定课程概念生成有课程证据支持的练习题。"
+            "默认只展示题目、选项与引用，不提前给答案或解析，也不自行补写答案。"
+            "include_answers默认false，只有用户明确要求参考答案或教师版材料"
+            "时才设为true；普通出题请求无需用户说明隐藏答案。"
+        ),
     )
     async def generate_practice(
         concept: str,
