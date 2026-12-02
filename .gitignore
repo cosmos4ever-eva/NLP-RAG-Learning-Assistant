@@ -217,8 +217,8 @@ __marimo__/
 # Streamlit
 .streamlit/secrets.toml
 
-# Course materials (local only, for knowledge graph construction)
-course_materials/
+# Course materials are intentionally published with permission so the public
+# demo starts with a shared, read-only course knowledge base.
 
 # Vector search index (auto-generated, no need to commit)
 backend/vector_search/index/

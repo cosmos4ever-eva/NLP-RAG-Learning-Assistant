@@ -70,6 +70,18 @@ class PersonalLibraryApiTest(unittest.TestCase):
     def setUp(self):
         self.client = TestClient(app)
 
+    def test_public_deployment_starts_with_seven_fixed_course_documents(self):
+        status = self.client.get(
+            "/api/library/status",
+            headers={"X-Demo-Visitor-ID": "fixed-library-check"},
+        )
+
+        self.assertEqual(200, status.status_code)
+        payload = status.json()["course"]
+        self.assertEqual(7, payload["document_count"])
+        self.assertTrue(payload["index"]["built"])
+        self.assertGreater(payload["index"]["chunk_count"], 0)
+
     @patch("personal_library.parse_single_file")
     def test_upload_list_and_delete_stay_in_request_visitor_namespace(self, parse_file):
         parse_file.return_value = {
