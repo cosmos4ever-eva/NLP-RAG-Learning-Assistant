@@ -3,7 +3,7 @@
 你和 TA 都引用这里的结构，保证接口一致
 """
 from pydantic import BaseModel, Field
-from typing import Optional
+from typing import Literal, Optional
 
 
 # ============ 通用 ============
@@ -20,6 +20,7 @@ class ChunkItem(BaseModel):
     source: str            # 来源文件名
     page: int = 0          # 页码
     chunk_index: int = 0   # 块序号
+    library_scope: Literal["course", "personal"] = "course"
 
 
 class ParseRequest(BaseModel):
@@ -64,6 +65,7 @@ class SearchRequest(BaseModel):
     """检索请求"""
     query: str
     top_k: int = 5
+    search_scope: Literal["all", "course", "personal"] = "all"
 
 
 class SearchResult(BaseModel):
@@ -83,6 +85,7 @@ class SearchResponse(BaseModel):
 class RAGRequest(BaseModel):
     """RAG 问答请求"""
     question: str
+    search_scope: Literal["all", "course", "personal"] = "all"
 
 
 class EvidenceItem(BaseModel):
@@ -94,6 +97,7 @@ class EvidenceItem(BaseModel):
     excerpt: str
     retrieval_reason: str = "semantic"
     similarity: float = 0.0
+    library_scope: Literal["course", "personal"] = "course"
 
 
 class RAGResponse(BaseModel):

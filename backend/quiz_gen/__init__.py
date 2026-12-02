@@ -104,9 +104,14 @@ class QuizSubmitResponse(BaseModel):
 
 
 def _search_course_chunks(query: str, top_k: int = 5):
-    retriever = get_retriever()
     try:
-        return retriever.search(query, top_k=top_k)
+        from graph_rag.pipeline import get_course_context
+        return get_course_context(
+            query,
+            top_k=top_k,
+            search_scope="all",
+            include_neighbors=False,
+        )
     except RuntimeError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
 

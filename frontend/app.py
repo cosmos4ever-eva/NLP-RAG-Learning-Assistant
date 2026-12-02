@@ -48,10 +48,13 @@ def get_json(path: str):
 
 
 def ensure_course_index_ready() -> dict:
-    """Reuse the current course index or build it from already parsed chunks."""
+    """Reuse the fixed course index, or allow a populated personal overlay."""
     status = get_json("/api/search/index")
     if status.get("built"):
         return status
+    library = get_json("/api/library/status")
+    if library.get("personal", {}).get("chunk_count", 0) > 0:
+        return {"built": True, "source": "personal"}
     return post_json("/api/search/build_index", {})
 
 
@@ -61,7 +64,13 @@ def is_missing_course_material_error(exc: Exception) -> bool:
     error_text = f"{exc} {response_text}"
     return any(
         marker in error_text
-        for marker in ("请先解析课件", "没有可用的 chunk", "索引未构建")
+        for marker in (
+            "请先解析课件",
+            "没有可用的 chunk",
+            "索引未构建",
+            "固定课程库为空",
+            "暂无可检索资料",
+        )
     )
 
 
@@ -130,16 +139,21 @@ def delete_json(path: str):
     return response.json()
 
 
-def upload_course_file(uploaded_file):
+def upload_personal_file(uploaded_file):
+    suffix = uploaded_file.name.rsplit(".", 1)[-1].lower()
+    content_type = {
+        "pdf": "application/pdf",
+        "pptx": "application/vnd.openxmlformats-officedocument.presentationml.presentation",
+    }.get(suffix, "application/octet-stream")
     files = {
         "file": (
             uploaded_file.name,
             uploaded_file.getvalue(),
-            "application/pdf",
+            content_type,
         )
     }
     response = get_local_api_client().post(
-        f"{API_BASE}/api/parsing/upload",
+        f"{API_BASE}/api/library/personal/upload",
         files=files,
         headers=demo_headers(),
         timeout=180,
@@ -1600,33 +1614,55 @@ def render_app():
         pass
 
     with st.sidebar:
-        st.header("课程资料准备")
-        uploaded_course_file = st.file_uploader("上传课程 PDF", type=["pdf"])
+        st.header("学习知识库")
+        try:
+            library_status = get_json("/api/library/status")
+        except Exception:
+            library_status = {"course": {}, "personal": {"documents": []}}
 
-        if st.button("上传并解析课程资料", disabled=uploaded_course_file is None):
+        course_library = library_status.get("course", {})
+        course_count = course_library.get("document_count", 0)
+        if course_count:
+            st.success(f"固定课程库已配置：{course_count} 份课件")
+        else:
+            st.info("固定课程库由项目维护者配置；当前部署尚未提供共享课件。")
+
+        st.markdown("**我的资料库**")
+        st.caption("仅当前浏览会话可检索，不会写入公共课程库；服务重启后会清除。")
+        uploaded_personal_file = st.file_uploader(
+            "添加自己的 PDF / PPTX",
+            type=["pdf", "pptx"],
+            key="personal_library_upload",
+        )
+
+        if st.button("添加到我的资料库", disabled=uploaded_personal_file is None):
             try:
-                parse_result = upload_course_file(uploaded_course_file)
-                index_result = post_json("/api/search/build_index", {})
+                parse_result = upload_personal_file(uploaded_personal_file)
                 st.success(
-                    f"解析完成：{parse_result.get('filename', uploaded_course_file.name)}，"
-                    f"共生成 {parse_result.get('chunk_count', 0)} 个文本片段；"
-                    f"检索索引已更新（{index_result.get('chunk_count', 0)} 个片段）。"
+                    f"已添加：{parse_result.get('filename', uploaded_personal_file.name)}，"
+                    f"共 {parse_result.get('chunk_count', 0)} 个可检索片段。"
                 )
+                st.rerun()
             except Exception as exc:
                 show_error(exc)
 
-        if st.button("构建/更新检索索引"):
-            try:
-                index_result = post_json("/api/search/build_index", {})
-                if "error" in index_result:
-                    st.warning(index_result["error"])
-                else:
-                    st.success(
-                        f"索引构建完成：{index_result.get('chunk_count', 0)} 个片段，"
-                        f"词表大小 {index_result.get('vocab_size', 0)}。"
+        for document in library_status.get("personal", {}).get("documents", []):
+            name_col, delete_col = st.columns([4, 1])
+            name_col.caption(
+                f"{document.get('filename', '未命名资料')} · "
+                f"{document.get('chunk_count', 0)} 片段"
+            )
+            if delete_col.button(
+                "删除",
+                key=f"delete_personal_{document.get('document_id', '')}",
+            ):
+                try:
+                    delete_json(
+                        f"/api/library/personal/{quote(document.get('document_id', ''))}"
                     )
-            except Exception as exc:
-                show_error(exc)
+                    st.rerun()
+                except Exception as exc:
+                    show_error(exc)
 
         st.divider()
         st.header("学习者工具")
@@ -1887,7 +1923,7 @@ def render_app():
                 if item.get("status") == "error"
             )
             if "索引未构建" in tool_errors or "请先解析课件" in tool_errors:
-                st.info("课程资料尚未准备好。请先在左侧上传课程PDF，系统会自动建立检索索引。")
+                st.info("当前还没有可检索资料。请先在左侧添加自己的 PDF/PPTX，或等待维护者配置固定课程库。")
 
             next_actions = agent_result.get("next_actions", [])
             if next_actions:
@@ -1924,8 +1960,8 @@ def render_app():
                 st.rerun()
             except Exception as exc:
                 if is_missing_course_material_error(exc):
-                    run_status.update(label="需要先上传课程资料", state="error")
-                    st.warning("请先在左侧上传课程PDF。上传完成后系统会自动建立索引，再运行学习Agent。")
+                    run_status.update(label="需要先准备学习资料", state="error")
+                    st.warning("请先在左侧添加自己的 PDF/PPTX，或使用已配置的固定课程库，再运行学习Agent。")
                 else:
                     run_status.update(label="学习Agent执行失败", state="error")
                     show_error(exc)
@@ -1975,12 +2011,27 @@ def render_app():
             height=100,
             key="qa_question_input",
         )
+        scope_label = st.segmented_control(
+            "回答依据",
+            options=["课程资料＋我的资料", "仅课程资料", "仅我的资料"],
+            default="课程资料＋我的资料",
+            key="qa_search_scope",
+        )
+        search_scope = {
+            "课程资料＋我的资料": "all",
+            "仅课程资料": "course",
+            "仅我的资料": "personal",
+        }.get(scope_label, "all")
 
         should_run_qa = st.button("生成回答", type="primary")
 
         if should_run_qa:
             try:
-                data = post_json("/api/rag/ask", {"question": question})
+                ensure_course_index_ready()
+                data = post_json(
+                    "/api/rag/ask",
+                    {"question": question, "search_scope": search_scope},
+                )
                 st.markdown("### 回答")
                 st.markdown(normalize_answer_for_display(data.get("answer", "")))
 
@@ -2002,7 +2053,12 @@ def render_app():
                                 [
                                     {
                                         "编号": item.get("evidence_id", ""),
-                                        "课程资料": format_course_source(
+                                        "来源类型": (
+                                            "我的资料"
+                                            if item.get("library_scope") == "personal"
+                                            else "课程资料"
+                                        ),
+                                        "资料": format_course_source(
                                             item.get("source", ""), item.get("page", 0)
                                         ),
                                         "匹配方式": (

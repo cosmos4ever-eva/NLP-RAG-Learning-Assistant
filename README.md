@@ -1,6 +1,17 @@
 # RAG_teaching_assistant
 基于 RAG 与知识图谱的 NLP 课程学习智能助手
 
+## Layered Knowledge Library
+
+系统使用两层知识库：项目维护者提供的 `course_materials/` 是只读的固定课程库，
+学习者上传的 PDF/PPTX 则进入当前访问会话独享的个人索引。问答支持“课程资料＋
+我的资料”“仅课程资料”“仅我的资料”三种检索范围，证据卡会明确标注来源类型。
+
+个人资料按 `X-Demo-Visitor-ID` 的哈希命名空间隔离，不会进入公共课程索引；删除
+文件后只重建该访问者的个人索引。当前公开 Demo 使用内存型会话存储，服务重启后
+个人文件会清除。生产化时应将访问者标识替换为认证后的 `user_id`，并接入对象
+存储和持久化数据库。固定课程课件保持在私有部署环境中，不提交到公开仓库。
+
 ## Learning Agent
 
 系统基于 LangChain 与 LangGraph 提供受控的 Planner–Executor 学习 Agent。

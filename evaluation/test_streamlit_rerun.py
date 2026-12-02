@@ -25,7 +25,7 @@ class StreamlitRerunTest(unittest.TestCase):
                 f"Streamlit run {run_number} rendered a blank page",
             )
             self.assertIn(
-                "课程资料准备",
+                "学习知识库",
                 [header.value for header in app.header],
                 f"Streamlit run {run_number} did not render the sidebar",
             )

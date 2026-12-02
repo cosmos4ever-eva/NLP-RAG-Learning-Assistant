@@ -70,7 +70,8 @@ def _query_clauses(text: str) -> list[str]:
 class VectorRetriever:
     """向量检索器：TF-IDF + 余弦相似度"""
 
-    def __init__(self):
+    def __init__(self, persist_index: bool = True):
+        self.persist_index = persist_index
         self.vectorizer: Optional[TfidfVectorizer] = None
         self.tfidf_matrix: Optional[np.ndarray] = None  # shape: (n_chunks, vocab_size)
         self.chunks: list[ChunkItem] = []
@@ -97,7 +98,8 @@ class VectorRetriever:
         self.tfidf_matrix = self.vectorizer.fit_transform(texts)
 
         # 存磁盘
-        self._save(chunks)
+        if self.persist_index:
+            self._save(chunks)
 
         self._built = True
         return {
@@ -295,3 +297,19 @@ def get_retriever() -> VectorRetriever:
         if loaded:
             print(f"[Retriever] 已加载本地索引（{len(_retriever_instance.chunks)} chunks）")
     return _retriever_instance
+
+
+def ensure_fixed_course_index() -> dict:
+    """Build the shared index from owner-provided course files when available."""
+    retriever = get_retriever()
+    status = retriever.get_status()
+    if status["built"]:
+        return status
+
+    from parsing import _all_chunks, load_fixed_course_library
+
+    if not _all_chunks:
+        load_fixed_course_library()
+    if not _all_chunks:
+        return status
+    return {"built": True, **retriever.build_index(list(_all_chunks.values()))}

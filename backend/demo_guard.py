@@ -61,6 +61,11 @@ def reset_current_visitor(token: Token) -> None:
     _CURRENT_VISITOR.reset(token)
 
 
+def get_current_visitor_key() -> str:
+    """Return a stable opaque key for request-scoped, visitor-private state."""
+    return _visitor_hash(_CURRENT_VISITOR.get())
+
+
 def begin_demo_request() -> Token:
     """Start one user-visible task; internal model calls share its visitor charge."""
     return _REQUEST_SCOPE.set({"visitor_charged": False})

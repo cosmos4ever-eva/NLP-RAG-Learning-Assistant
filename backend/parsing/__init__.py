@@ -17,6 +17,18 @@ _all_chunks: dict[str, ChunkItem] = {}
 _file_texts: dict[str, str] = {}
 
 
+def load_fixed_course_library() -> dict:
+    """Parse owner-provided fixed course files into the shared in-memory corpus."""
+    results = parse_all_course_files()
+    for filename, data in results.items():
+        _file_texts[filename] = data["full_text"]
+        for chunk in data["chunks"]:
+            _all_chunks[chunk.chunk_id] = chunk.model_copy(
+                update={"library_scope": "course"}
+            )
+    return results
+
+
 @router.post("/parse-all", response_model=list[ParseResponse])
 async def parse_all_documents():
     """
@@ -24,21 +36,15 @@ async def parse_all_documents():
     返回每个文件的解析结果（全文本 + chunks）
     """
     try:
-        results = parse_all_course_files()
+        results = load_fixed_course_library()
     except Exception as e:
         raise HTTPException(status_code=500, detail=f"解析失败: {str(e)}")
 
     if not results:
         return []
 
-    # 存入内存
-    global _all_chunks, _file_texts
     responses = []
     for filename, data in results.items():
-        _file_texts[filename] = data["full_text"]
-        for chunk in data["chunks"]:
-            _all_chunks[chunk.chunk_id] = chunk
-
         responses.append(ParseResponse(
             filename=filename,
             full_text=data["full_text"][:2000] + "..." if len(data["full_text"]) > 2000 else data["full_text"],
@@ -52,7 +58,9 @@ async def parse_all_documents():
 @router.post("/upload", response_model=ParseResponse)
 async def upload_and_parse(file: UploadFile = File(...)):
     """
-    上传单个 PDF 并解析
+    兼容旧客户端：上传单个 PDF 到当前访问者的个人资料库。
+
+    用户文件不会再写入共享课程 chunk 集合。
     """
     if not file.filename or not file.filename.lower().endswith(".pdf"):
         raise HTTPException(status_code=400, detail="仅支持 PDF 文件")
@@ -67,11 +75,8 @@ async def upload_and_parse(file: UploadFile = File(...)):
 
         result = parse_single_file(tmp_path)
 
-        # 存入内存
-        global _all_chunks, _file_texts
-        _file_texts[result["filename"]] = result["full_text"]
-        for chunk in result["chunks"]:
-            _all_chunks[chunk.chunk_id] = chunk
+        from personal_library.store import get_personal_library
+        get_personal_library().add_document(result["filename"], result["chunks"])
 
         return ParseResponse(
             filename=result["filename"],

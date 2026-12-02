@@ -30,6 +30,19 @@ class CourseIndexReadinessTest(unittest.TestCase):
         self.assertEqual(12, result["chunk_count"])
         post_json.assert_called_once_with("/api/search/build_index", {})
 
+    @patch("frontend.app.post_json")
+    @patch("frontend.app.get_json")
+    def test_personal_library_can_be_used_without_shared_course_index(self, get_json, post_json):
+        get_json.side_effect = [
+            {"built": False, "chunk_count": 0},
+            {"personal": {"chunk_count": 4}},
+        ]
+
+        result = ensure_course_index_ready()
+
+        self.assertEqual("personal", result["source"])
+        post_json.assert_not_called()
+
     def test_in_process_http_error_is_recognized_without_requests_type(self):
         class Response:
             text = '{"detail":"请先解析课件，再构建索引"}'

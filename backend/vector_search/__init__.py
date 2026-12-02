@@ -5,7 +5,7 @@
 from fastapi import APIRouter, HTTPException
 
 from shared.schemas import SearchRequest, SearchResponse
-from .retriever import get_retriever
+from .retriever import ensure_fixed_course_index, get_retriever
 
 router = APIRouter()
 
@@ -35,18 +35,9 @@ async def build_index():
     构建/重建向量索引
     从 parsing 模块获取所有已解析的 chunk → BERT 编码 → FAISS 存索引
     """
-    # 从 parsing 模块获取 chunk
-    try:
-        from parsing import _all_chunks
-    except ImportError:
-        raise HTTPException(status_code=500, detail="无法访问解析模块")
-
-    if not _all_chunks:
-        raise HTTPException(status_code=400, detail="请先解析课件（POST /api/parsing/parse-all），再构建索引")
-
-    chunks = list(_all_chunks.values())
-    retriever = get_retriever()
-    info = retriever.build_index(chunks)
+    info = ensure_fixed_course_index()
+    if not info.get("built"):
+        raise HTTPException(status_code=400, detail="固定课程库为空，请由项目维护者配置课程资料")
     return {"status": "ok", **info}
 
 

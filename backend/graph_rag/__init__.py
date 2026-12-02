@@ -15,7 +15,12 @@ router = APIRouter()
 async def ask(req: RAGRequest):
     """Answer a question with retrieved course chunks and KG triples."""
     record_question_entities(req.question)
-    result = answer_question(req.question, top_k=3, depth=1)
+    result = answer_question(
+        req.question,
+        top_k=3,
+        depth=1,
+        search_scope=req.search_scope,
+    )
 
     return RAGResponse(
         question=result["question"],

@@ -12,6 +12,7 @@ from demo_guard import DemoLimitExceeded, run_guarded_model_call
 from fastapi import HTTPException
 
 from knowledge_graph.graph import get_kg
+from personal_library.store import get_personal_library
 from vector_search.retriever import get_retriever
 
 
@@ -128,12 +129,51 @@ def get_kg_triples(
     return triples
 
 
-def get_course_context(question: str, top_k: int = 3):
-    retriever = get_retriever()
-    try:
-        return retriever.search_context(question, top_k=top_k, neighbor_window=2)
-    except RuntimeError as exc:
-        raise HTTPException(status_code=400, detail=str(exc)) from exc
+def get_course_context(
+    question: str,
+    top_k: int = 3,
+    search_scope: str = "all",
+    include_neighbors: bool = True,
+):
+    """Search the fixed course corpus and the current visitor's private overlay."""
+    results = []
+    if search_scope in {"all", "course"}:
+        retriever = get_retriever()
+        try:
+            if include_neighbors:
+                results.extend(
+                    retriever.search_context(question, top_k=top_k, neighbor_window=2)
+                )
+            else:
+                results.extend(retriever.search(question, top_k=top_k))
+        except RuntimeError:
+            pass
+
+    if search_scope in {"all", "personal"}:
+        personal = get_personal_library()
+        if include_neighbors:
+            results.extend(personal.search_context(question, top_k=top_k))
+        else:
+            results.extend(personal.search(question, top_k=top_k))
+
+    if not results:
+        label = {
+            "course": "固定课程库",
+            "personal": "我的资料库",
+        }.get(search_scope, "固定课程库和我的资料库")
+        raise HTTPException(status_code=400, detail=f"{label}中暂无可检索资料")
+
+    seen = set()
+    semantic = []
+    neighbors = []
+    for result in results:
+        if result.chunk.chunk_id in seen:
+            continue
+        seen.add(result.chunk.chunk_id)
+        target = semantic if result.retrieval_reason == "semantic" else neighbors
+        target.append(result)
+    semantic.sort(key=lambda item: float(item.similarity), reverse=True)
+    return (semantic[: max(top_k * 2, top_k)] + neighbors)[:12]
 
 
 def format_ppt_context(search_results) -> str:
@@ -143,8 +183,9 @@ def format_ppt_context(search_results) -> str:
     lines = []
     for index, result in enumerate(search_results, start=1):
         reason = "语义命中" if result.retrieval_reason == "semantic" else "相邻页上下文"
+        scope = "个人资料" if result.chunk.library_scope == "personal" else "固定课程资料"
         lines.append(
-            f"[S{index}] [来源: {result.chunk.chunk_id} | {reason} | 相似度: {result.similarity}]\n"
+            f"[S{index}] [{scope} | 来源: {result.chunk.chunk_id} | {reason} | 相似度: {result.similarity}]\n"
             f"{result.chunk.text}"
         )
 
@@ -177,6 +218,7 @@ def build_evidence_items(search_results, max_excerpt_chars: int = 180) -> list[d
                 "excerpt": excerpt,
                 "retrieval_reason": result.retrieval_reason,
                 "similarity": float(result.similarity),
+                "library_scope": result.chunk.library_scope,
             }
         )
     return items
@@ -234,24 +276,24 @@ def build_prompt(
 
     if allow_model_knowledge:
         grounding_policy = (
-            "课程证据不足时，可以使用模型已有知识回答，但必须明确标注哪些内容不来自课程资料。"
+            "学习资料证据不足时，可以使用模型已有知识回答，但必须明确标注哪些内容不来自检索资料。"
         )
     else:
         grounding_policy = (
-            "只能依据下方课程资料和知识图谱回答。先判断证据是否直接支持问题；检索到片段不等于片段相关。"
+            "只能依据下方学习资料和知识图谱回答。先判断证据是否直接支持问题；检索到片段不等于片段相关。"
             "如果问题包含多个部分，要逐个子问题判断证据：有证据的部分正常回答，"
             "只对缺少证据的部分说明资料不足，不要因局部缺证据而拒答整题。"
-            "如果证据不足，请明确说明当前课程资料无法回答，并指出需要补充什么资料；不要继续给出课外公式、"
+            "如果证据不足，请明确说明当前学习资料无法回答，并指出需要补充什么资料；不要继续给出课外公式、"
             "推荐、定量结果或看似合理的推断。"
         )
 
     return f"""
-你是一个 NLP 课程智能教学助手。请结合课程资料和知识图谱回答学生问题。
+你是一个 NLP 课程智能教学助手。请结合检索到的学习资料和知识图谱回答学生问题。
 
 学生问题：
 {question}
 
-课程资料检索结果：
+学习资料检索结果（可能同时包含固定课程资料与学习者个人资料）：
 {ppt_context}
 
 知识图谱相关关系：
@@ -259,21 +301,22 @@ def build_prompt(
 
 回答要求：
 1. {grounding_policy}
-2. 如果课程资料和知识图谱信息不足，请明确说明，不要编造。
-3. 使用适合学生理解的语言，解释清楚概念。
-4. 回答要有条理，可以分点说明。
-5. 如果涉及多个概念，请说明它们之间的关系。
-6. 关键结论末尾必须标出直接支持它的证据编号，例如 [S1] 或 [G2]；只能使用上文实际存在的编号。
+2. 固定课程资料是课程依据；个人资料只代表学习者提供的补充内容。回答时不要混淆两类来源。
+3. 如果学习资料和知识图谱信息不足，请明确说明，不要编造。
+4. 使用适合学生理解的语言，解释清楚概念。
+5. 回答要有条理，可以分点说明。
+6. 如果涉及多个概念，请说明它们之间的关系。
+7. 关键结论末尾必须标出直接支持它的证据编号，例如 [S1] 或 [G2]；只能使用上文实际存在的编号。
    全文最多使用 4 个不同的证据编号；只引用直接支持结论的证据，不要为了增加数量而堆叠编号。
-7. 请按以下紧凑结构组织回答：
+8. 请按以下紧凑结构组织回答：
    ### 结论：标题必须单独占一行，下一行用不超过 120 个汉字直接回答问题。
    ### 关键辨析：标题必须单独占一行，下一行开始列最多 3 个要点；每点最多 2 句。
    ### 易错点：标题必须单独占一行，下一行最多 1 个要点；没有明显易错点时省略本节。
-8. 不要重复同一结论，不要输出泛泛的“学习建议”，除非学生明确询问学习路径。
-9. 不要单独复述完整课程资料或知识图谱；系统会在回答下方展示与证据编号对应的短摘录和关系。
-10. 不要因为学生问题包含某个概念，就假定检索片段已经覆盖该概念。证据不足的子问题要简短指出缺口。
-11. 如果问题涉及任务、模型与求解/解码方法，必须明确写出“任务 → 模型 → 算法”链条，且每一环都要有证据支持。
-12. 对算法过程或概念差异，在证据允许时补充 1 个不超过 60 个汉字的具体小例子；没有直接证据时不要自行编造例子。
+9. 不要重复同一结论，不要输出泛泛的“学习建议”，除非学生明确询问学习路径。
+10. 不要单独复述完整学习资料或知识图谱；系统会在回答下方展示与证据编号对应的短摘录和关系。
+11. 不要因为学生问题包含某个概念，就假定检索片段已经覆盖该概念。证据不足的子问题要简短指出缺口。
+12. 如果问题涉及任务、模型与求解/解码方法，必须明确写出“任务 → 模型 → 算法”链条，且每一环都要有证据支持。
+13. 对算法过程或概念差异，在证据允许时补充 1 个不超过 60 个汉字的具体小例子；没有直接证据时不要自行编造例子。
 """.strip()
 
 
@@ -403,8 +446,17 @@ def call_ecnu_gpt(prompt: str, provider_name: str | None = None) -> str:
         raise HTTPException(status_code=429, detail=str(exc)) from exc
 
 
-def answer_question(question: str, top_k: int = 3, depth: int = 1) -> dict:
-    search_results = get_course_context(question, top_k=top_k)
+def answer_question(
+    question: str,
+    top_k: int = 3,
+    depth: int = 1,
+    search_scope: str = "all",
+) -> dict:
+    search_results = get_course_context(
+        question,
+        top_k=top_k,
+        search_scope=search_scope,
+    )
     kg_triples = get_kg_triples(
         question,
         depth=depth,
