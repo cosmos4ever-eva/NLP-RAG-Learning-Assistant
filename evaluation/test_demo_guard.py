@@ -26,11 +26,25 @@ class DemoGuardTest(unittest.TestCase):
         self.db_path = str(Path(self.temp_dir.name) / "demo-guard.sqlite3")
         self.environment = {
             "DEMO_GUARD_ENABLED": "true",
+            "DEMO_DAILY_LIMITS_ENABLED": "true",
             "DEMO_LIVE_ENABLED": "true",
             "DEMO_VISITOR_DAILY_LIMIT": "2",
             "DEMO_GLOBAL_DAILY_LIMIT": "3",
             "DEMO_GUARD_DB_PATH": self.db_path,
         }
+
+    def test_daily_quotas_disabled_by_default_even_with_old_limits(self):
+        environment = {**self.environment}
+        del environment["DEMO_DAILY_LIMITS_ENABLED"]
+        with patch.dict(os.environ, environment, clear=True):
+            for index in range(8):
+                self.assertEqual("answer", run_guarded_model_call(str(index), "test", lambda: "answer"))
+            status = get_demo_status()
+        self.assertFalse(status["daily_limits_enabled"])
+        self.assertEqual(8, status["global_used"])
+        self.assertEqual(8, status["visitor_used"])
+        self.assertIsNone(status["global_remaining"])
+        self.assertIsNone(status["visitor_remaining"])
 
     def tearDown(self):
         self.temp_dir.cleanup()

@@ -113,19 +113,21 @@ def _cache_key(namespace: str, prompt: str) -> str:
     return hashlib.sha256(material.encode("utf-8")).hexdigest()
 
 
-def get_demo_status() -> dict[str, int | bool]:
+def get_demo_status() -> dict[str, int | bool | None]:
     enabled = _is_true("DEMO_GUARD_ENABLED", False)
     visitor_limit = _positive_int("DEMO_VISITOR_DAILY_LIMIT", 3)
     global_limit = _positive_int("DEMO_GLOBAL_DAILY_LIMIT", 30)
-    status: dict[str, int | bool] = {
+    limits_enabled = _is_true("DEMO_DAILY_LIMITS_ENABLED", False)
+    status: dict[str, int | bool | None] = {
         "enabled": enabled,
+        "daily_limits_enabled": limits_enabled,
         "live_enabled": _is_true("DEMO_LIVE_ENABLED", True),
-        "visitor_limit": visitor_limit,
-        "global_limit": global_limit,
+        "visitor_limit": visitor_limit if limits_enabled else None,
+        "global_limit": global_limit if limits_enabled else None,
         "visitor_used": 0,
         "global_used": 0,
-        "visitor_remaining": visitor_limit,
-        "global_remaining": global_limit,
+        "visitor_remaining": visitor_limit if limits_enabled else None,
+        "global_remaining": global_limit if limits_enabled else None,
     }
     if not enabled:
         return status
@@ -141,8 +143,8 @@ def get_demo_status() -> dict[str, int | bool]:
     status.update(
         visitor_used=visitor_used,
         global_used=global_used,
-        visitor_remaining=max(0, visitor_limit - visitor_used),
-        global_remaining=max(0, global_limit - global_used),
+        visitor_remaining=max(0, visitor_limit - visitor_used) if limits_enabled else None,
+        global_remaining=max(0, global_limit - global_used) if limits_enabled else None,
     )
     return status
 
@@ -165,6 +167,7 @@ def run_guarded_model_call(
     key = _cache_key(f"{namespace}:{visitor_hash}", prompt)
     visitor_limit = _positive_int("DEMO_VISITOR_DAILY_LIMIT", 3)
     global_limit = _positive_int("DEMO_GLOBAL_DAILY_LIMIT", 30)
+    limits_enabled = _is_true("DEMO_DAILY_LIMITS_ENABLED", False)
     request_scope = _REQUEST_SCOPE.get()
     charge_visitor = request_scope is None or not request_scope["visitor_charged"]
 
@@ -179,10 +182,10 @@ def run_guarded_model_call(
         connection.execute("BEGIN IMMEDIATE")
         visitor_used = _usage(connection, usage_day, visitor_hash)
         global_used = _usage(connection, usage_day, "__global__")
-        if charge_visitor and visitor_used >= visitor_limit:
+        if limits_enabled and charge_visitor and visitor_used >= visitor_limit:
             connection.execute("ROLLBACK")
             raise DemoLimitExceeded("今日个人体验额度已用完，请查看预置案例或明天再试。")
-        if global_used >= global_limit:
+        if limits_enabled and global_used >= global_limit:
             connection.execute("ROLLBACK")
             raise DemoLimitExceeded("今日全站体验额度已用完，请查看预置案例或明天再试。")
 

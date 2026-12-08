@@ -30,8 +30,7 @@ st.set_page_config(
 os.environ["STREAMLIT_PAGE_CONFIGURED"] = "1"
 os.environ.setdefault("DEMO_GUARD_ENABLED", "true")
 os.environ.setdefault("DEMO_LIVE_ENABLED", "true")
-os.environ.setdefault("DEMO_VISITOR_DAILY_LIMIT", "3")
-os.environ.setdefault("DEMO_GLOBAL_DAILY_LIMIT", "30")
+os.environ.setdefault("DEMO_DAILY_LIMITS_ENABLED", "false")
 
 
 def _secret(name: str) -> str:

@@ -1636,14 +1636,14 @@ def render_app():
     try:
         demo_status = get_json("/api/demo/status")
         if demo_status.get("enabled"):
-            if demo_status.get("live_enabled"):
+            if demo_status.get("live_enabled") and demo_status.get("daily_limits_enabled"):
                 st.caption(
                     "公开演示保护：你今天还可发起 "
                     f"{demo_status.get('visitor_remaining', 0)} 个实时任务；"
                     f"全站剩余 {demo_status.get('global_remaining', 0)} 次模型调用。"
                     "你重复提交的相同问题会优先使用缓存。"
                 )
-            else:
+            elif not demo_status.get("live_enabled"):
                 st.info("实时模型体验暂时关闭，当前可浏览界面与已有结果。")
     except Exception:
         pass
