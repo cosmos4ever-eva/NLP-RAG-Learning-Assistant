@@ -395,13 +395,46 @@ def successful_agent_tool_calls(tool_calls: list[dict]) -> list[dict]:
     return list(reversed(selected))
 
 
+def render_agent_result(agent_result: dict):
+    """Show the synthesis first; keep intermediate and retry answers collapsed."""
+    status = agent_result.get("status", "failed")
+    calls = successful_agent_tool_calls(agent_result.get("tool_calls", []))
+    st.markdown("### 学习结果")
+    if status == "completed":
+        st.success("学习任务已完成")
+    elif status == "max_steps":
+        st.warning(
+            "已达到执行步数上限，最终汇总未完成。已有部分工具结果，可在下方查看。"
+            if calls else "已达到执行步数上限，最终汇总未完成，目前没有可展示的成功工具结果。"
+        )
+    else:
+        st.warning({
+            "failed": "执行中断，未能完成本次任务；已有结果保留在执行记录中。",
+            "needs_revision": "已生成回答，但结果检查未通过，仍需修正。",
+            "review_failed": "已生成回答，但结果检查暂未完成。",
+        }.get(status, status))
+    answer = agent_result.get("final_answer", "").strip()
+    if answer and status != "max_steps":
+        st.markdown(normalize_answer_for_display(answer))
+    else:
+        for call in reversed(calls):
+            observation = call.get("observation") or {}
+            if call.get("tool") == "course_qa" and isinstance(observation, dict) and observation.get("answer"):
+                st.caption("最近一次课程解释（未整合全部检索结果，不代表完整任务结论）")
+                st.markdown(normalize_answer_for_display(observation["answer"]))
+                break
+    if calls:
+        with st.expander("查看检索与执行记录 / 进入专项工具", expanded=False):
+            render_agent_step_cards(agent_result.get("tool_calls", []))
+
+
 def render_agent_step_cards(tool_calls: list[dict]):
     calls = successful_agent_tool_calls(tool_calls)
     if not calls:
         return False
 
-    st.markdown("### 已完成的学习步骤")
-    st.caption(f"系统组合了 {len(calls)} 个学习步骤；需要继续操作时，可进入对应专项工具。")
+    st.markdown("### 执行记录")
+    st.caption(f"共 {len(calls)} 条成功工具记录（含补充检索或重试），不代表独立学习步骤。早期回答可能已被后续证据修正。")
     button_labels = {
         "course_qa": "继续追问",
         "concept_compare": "打开概念对比",
@@ -1898,24 +1931,7 @@ def render_app():
 
         agent_result = st.session_state.get("learning_agent_result")
         if agent_result:
-            status = agent_result.get("status", "failed")
-            status_text = {
-                "completed": "学习任务已完成",
-                "max_steps": "本次任务未能完整完成",
-                "failed": "本次任务执行失败",
-                "needs_revision": "部分学习步骤未完成",
-                "review_failed": "学习结果已生成",
-            }.get(status, status)
-            st.markdown("### 学习结果")
-            if status == "completed":
-                st.success(status_text)
-            else:
-                st.warning(status_text)
-            has_structured_steps = render_agent_step_cards(
-                agent_result.get("tool_calls", [])
-            )
-            if not has_structured_steps:
-                st.markdown(normalize_answer_for_display(agent_result.get("final_answer", "")))
+            render_agent_result(agent_result)
 
             tool_errors = " ".join(
                 item.get("error", "")
@@ -1955,8 +1971,12 @@ def render_app():
                 session_id = st.session_state["learning_agent_result"].get("session_id")
                 if session_id:
                     st.session_state["learning_agent_session_id"] = session_id
-                run_status.update(label="学习Agent执行完成", state="complete")
-                st.toast("学习Agent执行完成，结果已显示在运行按钮上方。")
+                completed = st.session_state["learning_agent_result"].get("status") == "completed"
+                run_status.update(
+                    label="学习任务已完成" if completed else "本次执行已结束，请查看结果说明",
+                    state="complete" if completed else "error",
+                )
+                st.toast("结果已显示在运行按钮上方，请查看完成状态。")
                 st.rerun()
             except Exception as exc:
                 if is_missing_course_material_error(exc):

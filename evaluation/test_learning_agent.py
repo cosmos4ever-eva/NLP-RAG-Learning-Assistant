@@ -155,7 +155,9 @@ class LearningAgentTest(unittest.IsolatedAsyncioTestCase):
 
         self.assertEqual(2, execution_count)
         self.assertEqual("max_steps", result.status)
-        self.assertIn("最大执行步数", result.final_answer)
+        self.assertIn("执行步数上限", result.final_answer)
+        self.assertIn("最终汇总未完成", result.final_answer)
+        self.assertTrue(any("Final synthesis failed" in event.detail for event in result.trace))
         self.assertEqual("guardrail", result.trace[-1].phase)
 
     async def test_step_limit_still_allows_final_answer_synthesis(self):

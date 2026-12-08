@@ -227,8 +227,12 @@ class LearningAgent:
                     "next_actions": decision.next_actions,
                     "trace": trace,
                 }
-        except Exception:
-            pass
+        except Exception as exc:
+            trace.append(TraceEvent(
+                step=synthesis_step,
+                phase="guardrail",
+                detail=f"Final synthesis failed ({type(exc).__name__}).",
+            ))
 
         trace.append(TraceEvent(
             step=synthesis_step,
@@ -237,7 +241,7 @@ class LearningAgent:
         ))
         return {
             "status": "max_steps",
-            "final_answer": "Agent达到最大执行步数，已安全停止。",
+            "final_answer": "已达到执行步数上限，最终汇总未完成；已取得的工具结果保留在执行记录中。",
             "trace": trace,
         }
 
