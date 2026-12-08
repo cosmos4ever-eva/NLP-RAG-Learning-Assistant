@@ -397,7 +397,7 @@ def successful_agent_tool_calls(tool_calls: list[dict]) -> list[dict]:
 
 def render_concept_comparison(answer: str):
     """Keep the exercise visible while hiding its solution until requested."""
-    exercise = re.search(r"(?m)^\s*#{1,6}\s*辨析小题[^\n]*", answer)
+    exercise = re.search(r"(?m)^[ \t]*(?:#{1,6}[ \t]*)?(?:\*\*)?辨析小题(?:\*\*)?[ \t]*[:：]?[ \t]*$", answer)
     solution = None
     if exercise:
         solution = re.search(

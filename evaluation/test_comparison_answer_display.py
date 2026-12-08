@@ -20,3 +20,10 @@ class ComparisonAnswerTest(unittest.TestCase):
         self.assertFalse(page.exception)
         self.assertEqual(0, len(page.expander))
         self.assertIn('资料不足', page.markdown[0].value)
+
+    def test_bold_exercise_heading_also_hides_solution(self):
+        answer = '**辨析小题**\n\n**题目：** 区分两种方法\n\n**参考答案：** One-hot\n\n**解析：** 身份表示'
+        page = AppTest.from_string('from frontend.app import render_concept_comparison\nrender_concept_comparison(' + repr(answer) + ')').run()
+        self.assertEqual(1, len(page.expander))
+        self.assertFalse(page.expander[0].proto.expanded)
+        self.assertNotIn('One-hot', page.markdown[0].value)

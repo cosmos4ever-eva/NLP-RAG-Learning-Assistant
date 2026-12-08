@@ -8,6 +8,7 @@ localhost server inside the Streamlit sandbox.
 from __future__ import annotations
 
 import os
+import importlib
 import sys
 from pathlib import Path
 
@@ -15,7 +16,7 @@ from fastapi.testclient import TestClient
 import streamlit as st
 
 from deployment_runtime import build_backend_environment, install_local_api_client
-from frontend_runtime import resolve_frontend_renderer
+import frontend_runtime
 
 
 ROOT = Path(__file__).resolve().parent
@@ -71,4 +72,4 @@ os.environ["API_BASE"] = API_URL
 from frontend import app as frontend_app  # noqa: E402
 
 
-resolve_frontend_renderer(frontend_app)()
+importlib.reload(frontend_runtime).resolve_frontend_renderer(frontend_app)()

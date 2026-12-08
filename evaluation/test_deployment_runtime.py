@@ -82,7 +82,7 @@ class DeploymentRuntimeTest(unittest.TestCase):
 
     def test_stale_frontend_module_is_reloaded_after_cloud_hot_update(self):
         rendered = []
-        stale_module = SimpleNamespace()
+        stale_module = SimpleNamespace(render_app=lambda: rendered.append("stale"))
         fresh_module = SimpleNamespace(render_app=lambda: rendered.append("rendered"))
         reloaded = []
 
