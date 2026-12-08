@@ -407,14 +407,13 @@ def render_agent_result(agent_result: dict):
             "已达到执行步数上限，最终汇总未完成。已有部分工具结果，可在下方查看。"
             if calls else "已达到执行步数上限，最终汇总未完成，目前没有可展示的成功工具结果。"
         )
-    else:
+    elif status in {"needs_revision", "review_failed"}:
         st.warning({
-            "failed": "执行中断，未能完成本次任务；已有结果保留在执行记录中。",
             "needs_revision": "已生成回答，但结果检查未通过，仍需修正。",
             "review_failed": "已生成回答，但结果检查暂未完成。",
         }.get(status, status))
     answer = agent_result.get("final_answer", "").strip()
-    if answer and status != "max_steps":
+    if answer and status not in {"max_steps", "failed"}:
         st.markdown(normalize_answer_for_display(answer))
     else:
         for call in reversed(calls):
@@ -423,6 +422,9 @@ def render_agent_result(agent_result: dict):
                 st.caption("最近一次课程解释（未整合全部检索结果，不代表完整任务结论）")
                 st.markdown(normalize_answer_for_display(observation["answer"]))
                 break
+        else:
+            if status == "failed" and not calls:
+                st.info("暂时没有生成回答，请重新提交问题。")
     if calls:
         with st.expander("查看检索与执行记录 / 进入专项工具", expanded=False):
             render_agent_step_cards(agent_result.get("tool_calls", []))
@@ -1983,7 +1985,7 @@ def render_app():
                     run_status.update(label="需要先准备学习资料", state="error")
                     st.warning("请先在左侧添加自己的 PDF/PPTX，或使用已配置的固定课程库，再运行学习Agent。")
                 else:
-                    run_status.update(label="学习Agent执行失败", state="error")
+                    run_status.update(label="暂时没有生成回答，请查看下方说明", state="error")
                     show_error(exc)
 
 
