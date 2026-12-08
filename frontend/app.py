@@ -778,14 +778,14 @@ def filter_compare_triples(triples: list[dict], concept_a: str, concept_b: str) 
 
 def render_learning_path_graph(path: list[str], edges: list[dict]):
     graph_lines = ["digraph {"]
-    graph_lines.append('  graph [rankdir="LR", margin=0.05, bgcolor="transparent"];')
-    graph_lines.append('  node [shape=box, style="rounded,filled", fontsize=12, margin=0.14, fillcolor="#FFF5F5", color="#B91C1C", fontcolor="#B91C1C", penwidth=2.5];')
-    graph_lines.append('  edge [fontsize=10, arrowsize=0.75, color="#B91C1C", fontcolor="#B91C1C", penwidth=2];')
+    graph_lines.append('  graph [rankdir="LR", size="10,2.8", ratio="compress", nodesep=0.12, ranksep=0.35, margin=0.02, pad=0.06, bgcolor="transparent"];')
+    graph_lines.append('  node [shape=box, style="rounded,filled", fontsize=11, height=0.30, margin="0.10,0.04", fillcolor="#FFF5F5", color="#B91C1C", fontcolor="#B91C1C", penwidth=1.3];')
+    graph_lines.append('  edge [fontsize=9, arrowsize=0.55, color="#B91C1C", fontcolor="#B91C1C", penwidth=1.2];')
 
     for step, node in enumerate(path, start=1):
         safe_node = str(node).replace('"', '\\"')
         graph_lines.append(
-            f'  "{safe_node}" [label="{step}. {safe_node}", fillcolor="#FFF5F5", color="#B91C1C", fontcolor="#B91C1C", penwidth=2.5];'
+            f'  "{safe_node}" [label="{step}. {safe_node}", fillcolor="#FFF5F5", color="#B91C1C", fontcolor="#B91C1C", penwidth=1.3];'
         )
 
     for edge in edges:
@@ -795,7 +795,7 @@ def render_learning_path_graph(path: list[str], edges: list[dict]):
         graph_lines.append(f'  "{head}" -> "{tail}" [label="{relation}"];')
 
     graph_lines.append("}")
-    st.graphviz_chart("\n".join(graph_lines), use_container_width=True)
+    st.graphviz_chart("\n".join(graph_lines), use_container_width=False)
     st.caption("浅红节点表示学习路径中的关键知识点，深红线条表示路径关系。")
 
 
