@@ -395,6 +395,24 @@ def successful_agent_tool_calls(tool_calls: list[dict]) -> list[dict]:
     return list(reversed(selected))
 
 
+def render_concept_comparison(answer: str):
+    """Keep the exercise visible while hiding its solution until requested."""
+    exercise = re.search(r"(?m)^\s*#{1,6}\s*辨析小题[^\n]*", answer)
+    solution = None
+    if exercise:
+        solution = re.search(
+            r"(?m)^\s*(?:#{1,6}\s*|[-*]\s+)?(?:\*\*)?(?:参考答案|答案|解析)(?:\*\*)?\s*[:：]?",
+            answer[exercise.end():],
+        )
+    if solution is None:
+        st.markdown(answer)
+        return
+    split_at = exercise.end() + solution.start()
+    st.markdown(answer[:split_at].rstrip())
+    with st.expander("查看参考答案与解析", expanded=False):
+        st.markdown(answer[split_at:].strip())
+
+
 def render_agent_result(agent_result: dict):
     """Show the synthesis first; keep intermediate and retry answers collapsed."""
     status = agent_result.get("status", "failed")
@@ -2446,7 +2464,7 @@ def render_app():
                     {"concept_a": concept_a, "concept_b": concept_b},
                 )
                 st.markdown("### 对比结果")
-                st.write(data.get("answer", ""))
+                render_concept_comparison(data.get("answer", ""))
                 with st.expander("课程资料来源"):
                     render_sources(data.get("source_chunk_ids", []))
                 with st.expander("知识图谱关系"):
